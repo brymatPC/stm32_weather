@@ -17,6 +17,7 @@ private:
     CircularQ<char, ETHERNET_TX_BUFFER_SIZE> m_transmitQ;
     IntervalTimer m_timer;
     IntervalTimer m_logTimer;
+    IntervalTimer m_linkCheckTimer;
     uint32_t m_lastConnectTime;
 
 public:

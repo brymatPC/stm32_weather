@@ -1,23 +1,61 @@
 #include "Ethernet.h"
 
 #include <lwip.h>
+#include <lwip/init.h>
+
+static void linkStatusUpdated(struct netif *netif);
+
+struct netif m_gnetif;
+ip4_addr_t m_ipaddr;
+ip4_addr_t m_netmask;
+ip4_addr_t m_gw;
+
+static void linkStatusUpdated(struct netif *netif) {
+    if(netif_is_up(netif)) {
+        printf("Ethernet up\r\n");
+    } else {
+        printf("Ethernet down\r\n");
+    }
+}
 
 Ethernet::Ethernet() :
     m_lastConnectTime(0)
 {
     m_timer.setInterval(25);
     m_logTimer.setInterval(2000);
+    m_linkCheckTimer.setInterval(100);
 }
 Ethernet::~Ethernet() {
 
 }
 void Ethernet::init() {
-    //MX_LWIP_Init();
+    lwip_init();
+
+    // IP addresses initialization with DHCP (IPv4)
+    m_ipaddr.addr = 0;
+    m_netmask.addr = 0;
+    m_gw.addr = 0;
+
+    // Add the network interface (IPv4/IPv6) without RTOS
+    netif_add(&m_gnetif, &m_ipaddr, &m_netmask, &m_gw, NULL, &ethernetif_init, &ethernet_input);
+
+    // Registers the default network interface
+    netif_set_default(&m_gnetif);
+
+    // Always bring the network interface up connection or not...
+    netif_set_up(&m_gnetif);
+
+    // Set the link callback function, this function is called on change of link status
+    netif_set_link_callback(&m_gnetif, linkStatusUpdated);
+
+    // Start DHCP negotiation for a network interface (IPv4)
+    dhcp_start(&m_gnetif);
 }
 void Ethernet::slice() {
     // static char *m_txBuf;
     // static size_t m_txLen = 0;
-    MX_LWIP_Process();
+    ethernetif_input(&m_gnetif);
+    sys_check_timeouts();
     // if(m_timer.isNextInterval()) {
     //     if(m_txLen > 0) {
     //         m_transmitQ.drop(m_txLen);
@@ -36,6 +74,10 @@ void Ethernet::slice() {
         printf("Ethernet is %s\r\n", isNetworkConnected() ? "connected" : "disconnected");
     }
 
+    if(m_linkCheckTimer.isNextInterval()) {
+        ethernet_link_check_state(&m_gnetif);
+    }
+
     if(isNetworkConnected()) {
         m_lastConnectTime = HAL_GetTick();
     } else {
@@ -51,7 +93,7 @@ void Ethernet::slice() {
 }
 
 bool Ethernet::isNetworkConnected() {
-    return MX_LWIP_Connected();
+    return netif_is_link_up(&m_gnetif);
 }
 
 void Ethernet::put(char c) {
