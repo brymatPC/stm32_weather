@@ -7,15 +7,7 @@
 
 static void linkStatusUpdated(struct netif *netif);
 static err_t acceptConnection(void *arg, struct tcp_pcb *newpcb, err_t err);
-err_t receiveEvent(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err);
-
-struct netif m_gnetif;
-ip4_addr_t m_ipaddr;
-ip4_addr_t m_netmask;
-ip4_addr_t m_gw;
-
-struct tcp_pcb *m_plistener;
-struct tcp_pcb *m_pclient = nullptr;
+static err_t receiveEvent(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err);
 
 static void linkStatusUpdated(struct netif *netif) {
     if(netif_is_up(netif)) {
@@ -26,40 +18,34 @@ static void linkStatusUpdated(struct netif *netif) {
 }
 
 static err_t acceptConnection(void *arg, struct tcp_pcb *newpcb, err_t err) {
-    /* Set the receive callback function for the new connection */
-    printf("TCP Connection\r\n");
-    tcp_recv(newpcb, receiveEvent);
-    m_pclient = newpcb;
+    if(arg) {
+        ((Ethernet *) arg)->newConnection(newpcb, err);
+    }
     return ERR_OK;
 }
 
-err_t receiveEvent(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err) {
-    if (p != NULL) {
-        /* Process the received data */
-        char *data = (char *)p->payload;
-        data[p->len] = '\0';  // Null-terminate the data
-        printf("Received data: %s\n", data);  // Print received data
-
-        /* Send a response back to the client */
-        // const char *response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nHello, World!";
-        // tcp_write(tpcb, response, strlen(response), TCP_WRITE_FLAG_COPY);
-
-        /* Acknowledge that we've received the data */
+static err_t receiveEvent(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err) {
+    if(p != NULL) {
+        if(arg) {
+            ((Ethernet *) arg)->receive(p, err);
+        }
+        // Acknowledge the data
         tcp_recved(tpcb, p->tot_len);
-
-        /* Free the pbuf */
         pbuf_free(p);
     } else {
-        /* If p is NULL, the connection was closed */
+        // If p is NULL, the connection was closed
         tcp_close(tpcb);
-        m_pclient = nullptr;
+        if(arg) {
+            ((Ethernet *) arg)->closeConnection();
+        }
     }
 
     return ERR_OK;
 }
 
 Ethernet::Ethernet() :
-    m_lastConnectTime(0)
+    m_lastConnectTime(0),
+    m_printConnection(true)
 {
     m_timer.setInterval(25);
     m_logTimer.setInterval(2000);
@@ -68,7 +54,10 @@ Ethernet::Ethernet() :
 Ethernet::~Ethernet() {
 
 }
-void Ethernet::init() {
+void Ethernet::init(CircularQBase<char> *inQ, CircularQBase<char> *outQ) {
+    m_inQ = inQ;
+    m_outQ = outQ;
+
     lwip_init();
 
     // IP addresses initialization with DHCP (IPv4)
@@ -95,6 +84,7 @@ void Ethernet::init() {
     m_plistener = tcp_new();
     tcp_bind(m_plistener, IP_ADDR_ANY, 7000);
     m_plistener = tcp_listen(m_plistener);
+    tcp_arg(m_plistener, (void *) this);
     tcp_accept(m_plistener, acceptConnection);
 }
 void Ethernet::slice() {
@@ -104,26 +94,30 @@ void Ethernet::slice() {
     sys_check_timeouts();
 
     if(m_timer.isNextInterval()) {
-        if(m_txLen > 0) {
-            m_transmitQ.drop(m_txLen);
+        if(m_outQ && m_txLen > 0) {
+            m_outQ->drop(m_txLen);
             m_txLen = 0;
         }
 
         if(isNetworkConnected() && m_pclient) {
-            m_txLen = m_transmitQ.getLinearReadBufferSize();
-            if(m_txLen > 0) {
-                m_txBuf = m_transmitQ.getLinearReadBuffer();
-                tcp_write(m_pclient, m_txBuf, m_txLen, TCP_WRITE_FLAG_COPY);
+            if(m_outQ) {
+                m_txLen = m_outQ->getLinearReadBufferSize();
+                if(m_txLen > 0) {
+                    m_txBuf = m_outQ->getLinearReadBuffer();
+                    tcp_write(m_pclient, m_txBuf, m_txLen, TCP_WRITE_FLAG_COPY);
+                }
             }
         }
     }
     if(m_logTimer.isNextInterval()) {
-        printf("Ethernet is %s\r\n", isNetworkConnected() ? "connected" : "disconnected");
+        //printf("Ethernet is %s\r\n", isNetworkConnected() ? "connected" : "disconnected");
         if(isNetworkConnected()) {
-            if (!ip4_addr_isany_val(*netif_ip4_addr(&m_gnetif))) {
-                char *ip_str = ip4addr_ntoa(netif_ip4_addr(&m_gnetif));
-                printf("IP Address: %s\n", ip_str);
+            if(m_printConnection) {
+                m_printConnection = false;
+                printIpAddress();
             }
+        } else {
+            m_printConnection = true;
         }
     }
 
@@ -145,12 +139,35 @@ void Ethernet::slice() {
     }
 }
 
+void Ethernet::printIpAddress() {
+    if (!ip4_addr_isany_val(*netif_ip4_addr(&m_gnetif))) {
+        char *ip_str = ip4addr_ntoa(netif_ip4_addr(&m_gnetif));
+        printf("IP Address: %s\n", ip_str);
+    }
+}
+
 bool Ethernet::isNetworkConnected() {
     return netif_is_link_up(&m_gnetif);
 }
 
-void Ethernet::put(char c) {
-    if(m_transmitQ.spaceAvailable(1)) {
-        m_transmitQ.put(c);
+void Ethernet::newConnection(struct tcp_pcb *newpcb, err_t err) {
+    if(newpcb) {
+        m_pclient = newpcb;
+        tcp_arg(m_pclient, (void *) this);
+        tcp_recv(m_pclient, receiveEvent);
+        printf("TCP Connection, IP %s, Port: %u\r\n", ipaddr_ntoa(&m_pclient->remote_ip), m_pclient->remote_port);
+    }
+}
+void Ethernet::closeConnection() {
+    printf("Client disconnected\r\n");
+    m_pclient = nullptr;
+}
+void Ethernet::receive(struct pbuf *p, err_t err) {
+    if(p) {
+        for(uint16_t i=0; i < p->len; i++) {
+            if(m_inQ) {
+                m_inQ->put(((char *)p->payload)[i]);
+            }
+        }
     }
 }

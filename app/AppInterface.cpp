@@ -15,17 +15,19 @@
 
 YRShellSTM m_shell;
 MultiplexerQ serialMux;
+MultiplexerQ ethernetMux;
 Ethernet m_ethernet;
 PacketDecoder m_packetDecoder;
 S2LPInterface m_radio;
 
 CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_logQ;
+CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_ethLogQ;
 DebugLog dlog;
 
 
 int logChar(char c) {
     m_logQ.put(c);
-    m_ethernet.put(c);
+    m_ethLogQ.put(c);
     return c;
 }
 
@@ -36,10 +38,13 @@ void initializeApp() {
 
     serialMux.init();
     serialMux.set(0, nullptr, &m_logQ);
-    serialMux.set(1, &m_shell.getInq(), &m_shell.getOutq());
+    //serialMux.set(1, &m_shell.getInq(), &m_shell.getOutq());
+    ethernetMux.init();
+    ethernetMux.set(0, nullptr, &m_ethLogQ);
+    ethernetMux.set(1, &m_shell.getInq(), &m_shell.getOutq());
     m_shell.init();
     m_shell.setS2LPInterface(&m_radio);
-    m_ethernet.init();
+    m_ethernet.init(ethernetMux.getInQ(), ethernetMux.getOutQ());
     m_packetDecoder.init();
     m_radio.init();
 

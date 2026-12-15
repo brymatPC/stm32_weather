@@ -9,27 +9,46 @@
 #include <utility/Sliceable.h>
 #include <utility/CircularQ.h>
 
+#include <lwip.h>
+
 #define ETHERNET_TX_BUFFER_SIZE 256
+
+typedef CircularQBase<char> CircularByteQ;
+
 
 class Ethernet : public Sliceable {
 private:
 
-    CircularQ<char, ETHERNET_TX_BUFFER_SIZE> m_transmitQ;
+    CircularQBase<char> *m_outQ;
+    CircularQBase<char> *m_inQ;
     IntervalTimer m_timer;
     IntervalTimer m_logTimer;
     IntervalTimer m_linkCheckTimer;
     uint32_t m_lastConnectTime;
+    bool m_printConnection;
+
+    struct netif m_gnetif;
+    ip4_addr_t m_ipaddr;
+    ip4_addr_t m_netmask;
+    ip4_addr_t m_gw;
+
+    struct tcp_pcb *m_plistener;
+    struct tcp_pcb *m_pclient = nullptr;
+
+    void printIpAddress();
 
 public:
     Ethernet();
     ~Ethernet();
     virtual const char* sliceName() { return "Ethernet"; }
-    virtual void init();
+    virtual void init(CircularQBase<char> *inQ, CircularQBase<char> *outQ);
     virtual void slice();
 
     bool isNetworkConnected();
 
-    void put(char c);
+    void newConnection(struct tcp_pcb *newpcb, err_t err);
+    void closeConnection();
+    void receive(struct pbuf *p, err_t err);
 };
 
 #endif
