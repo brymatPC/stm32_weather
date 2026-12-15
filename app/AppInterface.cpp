@@ -25,6 +25,7 @@ DebugLog dlog;
 
 int logChar(char c) {
     m_logQ.put(c);
+    m_ethernet.put(c);
     return c;
 }
 
