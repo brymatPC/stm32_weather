@@ -3,6 +3,7 @@
 #include "YRShellSTM.h"
 #include "S2LPInterface.h"
 #include "MultiplexerQ.h"
+#include "Ethernet.h"
 
 #include <utility/BufferedSerial.h>
 #include <utility/DebugLog.h>
@@ -14,6 +15,7 @@
 
 YRShellSTM m_shell;
 MultiplexerQ serialMux;
+Ethernet m_ethernet;
 PacketDecoder m_packetDecoder;
 S2LPInterface m_radio;
 
@@ -36,6 +38,7 @@ void initializeApp() {
     serialMux.set(1, &m_shell.getInq(), &m_shell.getOutq());
     m_shell.init();
     m_shell.setS2LPInterface(&m_radio);
+    m_ethernet.init();
     m_packetDecoder.init();
     m_radio.init();
 

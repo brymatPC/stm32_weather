@@ -71,6 +71,13 @@ int __io_putchar (int ch)
 {
   return logChar(ch);
 }
+
+int _write(int fd, unsigned char *buf, int len) {
+  for(int i=0; i < len; i++) {
+    __io_putchar(buf[i]);
+  }
+  return len;
+}
 /* USER CODE END 0 */
 
 /**

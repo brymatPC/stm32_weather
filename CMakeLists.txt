@@ -52,6 +52,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_SOURCE_DIR}/app/PacketDecoder.cpp
     ${CMAKE_SOURCE_DIR}/app/YRShellSTM.cpp
     ${CMAKE_SOURCE_DIR}/app/S2LPInterface.cpp
+    ${CMAKE_SOURCE_DIR}/app/Ethernet.cpp
 )
 
 # Add include paths

@@ -41,7 +41,7 @@
 #endif /* WITH_RTOS */
 
 /* USER CODE BEGIN 0 */
-
+#include "stdbool.h"
 /* USER CODE END 0 */
 
 /* Global Variables ----------------------------------------------------------*/
@@ -58,6 +58,8 @@ void MX_LWIP_Init(void);
  *   - Handle timeouts if NO_SYS_NO_TIMERS not set
  */
 void MX_LWIP_Process(void);
+
+bool MX_LWIP_Connected(void);
 
 /* USER CODE END 1 */
 #endif /* WITH_RTOS */
