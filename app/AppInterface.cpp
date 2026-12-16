@@ -7,8 +7,6 @@
 #include "RealTimeClock.h"
 
 #include <utility/BufferedSerial.h>
-#include <utility/DebugLog.h>
-
 
 #include "main.h"
 
@@ -23,7 +21,6 @@ S2LPInterface m_radio;
 
 CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_logQ;
 CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_ethLogQ;
-DebugLog dlog;
 
 int logChar(char c) {
     m_logQ.put(c);

@@ -1,4 +1,5 @@
 #include "PacketDecoder.h"
+#include "SimpleLogger.h"
 
 #include "s2lp.h"
 #include "s2915a1.h"
@@ -45,7 +46,7 @@ void PacketDecoder::slice() {
         status = S2LP_ReadRegister(0x90, 1, &m_numFifoBytes);
         if(m_numFifoBytes == 0) {
             if((status & 0x0060) == 0) {
-                printf("Fifo Empty, status: 0x%04X\r\n", status);
+                LOG_INFO("Fifo Empty, status: 0x%04X", status);
             }
             S2915A1_LED_Off(S2915A1_LED);
             m_state = States::IDLE;
@@ -90,7 +91,7 @@ void PacketDecoder::parse() {
     // }
     // printf("\r\n");
     if(m_numFifoBytes < 6) {
-        printf("Packet too short to parse\r\n\r\n");
+        LOG_WARNING("Packet too short to parse");
         return;
     }
 
@@ -108,7 +109,7 @@ void PacketDecoder::parse() {
         if((family & 0xF0) == 0xE0) {
             decodeWH32B(m_fifoBuf, m_numFifoBytes, rssi);
         } else{
-            printf("Unrecognized family code: 0x%02X\r\n\r\n", family);
+            LOG_WARNING("Unrecognized family code: 0x%02X", family);
         }
         break;
     }
@@ -130,7 +131,7 @@ void PacketDecoder::parse() {
 // WH32B - id 0x52, Temp: 628, Hum: 58, Pre: 10006, Chk: 0xF2, Clc: 0xF2
 void PacketDecoder::decodeWH32B(uint8_t *buf, uint8_t len, int rssi) {
     if(len < 7) {
-        printf("WH32B - can't decode need at least 7 bytes, have %u\r\n", len);
+        LOG_WARNING("WH32B - can't decode need at least 7 bytes, have %u", len);
         return;
     }
 
@@ -150,9 +151,10 @@ void PacketDecoder::decodeWH32B(uint8_t *buf, uint8_t len, int rssi) {
     float tempF = (((float) temperature) / 10.0f) - 40.0f;
     float presF = ((float) pressure) / 10.0f;
 
-    printf("%u - WH32B - id 0x%02X, Temp: %.1f, Hum: %u, Pre: %.1f, rssi: %d\r\n", HAL_GetTick(), id, tempF, humidity, presF, rssi);
     if(checksum != calc) {
-        printf("\tInvalid checksum - rx 0x%02X, calc 0x%02X\r\n", checksum, calc);
+        LOG_WARNING("H32B - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+    } else {
+        LOG_INFO("WH32B - id 0x%02X, Temp: %.1f, Hum: %u, Pre: %.1f, rssi: %d", id, tempF, humidity, presF, rssi);
     }
 }
 
@@ -174,7 +176,7 @@ void PacketDecoder::decodeWH32B(uint8_t *buf, uint8_t len, int rssi) {
 // id 0x4499, Temp: 22.2, Hum: 60, PM2.5: 3.0, PM10.0: 5.7, CO2: 1551 ppm, Chk: 0xF7
 void PacketDecoder::decodeWH45(uint8_t *buf, uint8_t len, int rssi) {
     if(len < 15) {
-        printf("WH45 - can't decode need at least 15 bytes, have %u\r\n", len);
+        LOG_WARNING("WH45 - can't decode need at least 15 bytes, have %u", len);
         return;
     }
 
@@ -200,10 +202,11 @@ void PacketDecoder::decodeWH45(uint8_t *buf, uint8_t len, int rssi) {
     float pm25f = ((float) pm25) / 10.0f;
     float pm10f = ((float) pm10) / 10.0f;
 
-    printf("%u - WH45 - id 0x%02X, Temp: %.1f, Hum: %u, PM2.5: %.1f, PM10.0: %.1f, CO2: %u ppm, extPow: %u, bat: 0x%02X, rssi: %d\r\n", 
-        HAL_GetTick(), id, tempF, humidity, pm25f, pm10f, co2, (battery == 0x06), battery, rssi);
     if(checksum != calc) {
-        printf("\tInvalid checksum - rx 0x%02X, calc 0x%02X\r\n", checksum, calc);
+        LOG_WARNING("WH45 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+    } else {
+        LOG_INFO("WH45 - id 0x%02X, Temp: %.1f, Hum: %u, PM2.5: %.1f, PM10.0: %.1f, CO2: %u ppm, extPow: %u, bat: 0x%02X, rssi: %d",
+                    id, tempF, humidity, pm25f, pm10f, co2, (battery == 0x06), battery, rssi);
     }
 
 }
@@ -219,7 +222,7 @@ void PacketDecoder::decodeWH45(uint8_t *buf, uint8_t len, int rssi) {
 // - A is SUM-8
 void PacketDecoder::decodeWH31E(uint8_t *buf, uint8_t len, int rssi) {
     if(len < 7) {
-        printf("WH31E - can't decode need at least 7 bytes, have %u\r\n", len);
+        LOG_WARNING("WH31E - can't decode need at least 7 bytes, have %u", len);
         return;
     }
 
@@ -235,9 +238,10 @@ void PacketDecoder::decodeWH31E(uint8_t *buf, uint8_t len, int rssi) {
 
     float tempF = (((float) temperature) / 10.0f) - 40.0f;
 
-    printf("%u - WH31E - id 0x%02X, Temp: %.1f, Hum: %u, rssi: %d\r\n", HAL_GetTick(), id, tempF, humidity, rssi);
     if(checksum != calc) {
-        printf("\tInvalid checksum - rx 0x%02X, calc 0x%02X\r\n", checksum, calc);
+        LOG_WARNING("WH31E - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+    } else {
+        LOG_INFO("WH31E - id 0x%02X, Temp: %.1f, Hum: %u, rssi: %d", id, tempF, humidity, rssi);
     }
 
 }
@@ -261,7 +265,7 @@ void PacketDecoder::decodeWH31E(uint8_t *buf, uint8_t len, int rssi) {
 // WH51 - id 0xC0D9C7, Mois: 2, Chk: 0x0E, Clc: 0xE0
 void PacketDecoder::decodeWH51(uint8_t *buf, uint8_t len, int rssi) {
     if(len < 14) {
-        printf("WH51 - can't decode need at least 14 bytes, have %u\r\n", len);
+        LOG_WARNING("WH51 - can't decode need at least 14 bytes, have %u", len);
         return;
     }
 
@@ -281,9 +285,10 @@ void PacketDecoder::decodeWH51(uint8_t *buf, uint8_t len, int rssi) {
     uint8_t checksum = buf[13];
     int calc = calcChecksum(buf, 13);
     float batF = ((float) batteryV) / 10.0f;
-    printf("%u - WH51 - id 0x%04X, Mois: %u %%, Bat: %.1f, rssi: %d\r\n", HAL_GetTick(), id, moisture, batF, rssi);
     if(checksum != calc) {
-        printf("\tInvalid checksum - rx 0x%02X, calc 0x%02X\r\n", checksum, calc);
+        LOG_WARNING("WH51 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+    } else {
+        LOG_INFO("WH51 - id 0x%04X, Mois: %u %%, Bat: %.1f, rssi: %d", id, moisture, batF, rssi);
     }
 }
 
@@ -301,7 +306,7 @@ void PacketDecoder::decodeWH51(uint8_t *buf, uint8_t len, int rssi) {
 // WN34 - id 48350, Temp: 19.9, Bat: 1.42
 void PacketDecoder::decodeWN34(uint8_t *buf, uint8_t len, int rssi) {
     if(len < 9) {
-        printf("WHN34 - can't decode need at least 9 bytes, have %u\r\n", len);
+        LOG_WARNING("WHN34 - can't decode need at least 9 bytes, have %u", len);
         return;
     }
 
@@ -319,11 +324,11 @@ void PacketDecoder::decodeWN34(uint8_t *buf, uint8_t len, int rssi) {
     float tempF = (((float) temperature) / 10.0f) - 40.0f;
     float batF = ((float) battery) * 0.02f;
 
-    printf("%u - WN34 - id %u, Temp: %.1f, Bat: %.2f, rssi: %d\r\n", HAL_GetTick(), id, tempF, batF, rssi);
     if(checksum != calc) {
-        printf("\tInvalid checksum - rx 0x%02X, calc 0x%02X\r\n", checksum, calc);
+        LOG_WARNING("WN34 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+    } else {
+        LOG_INFO("WN34 - id %u, Temp: %.1f, Bat: %.2f, rssi: %d", id, tempF, batF, rssi);
     }
-
 }
 
 // WH24 - Outdoor Weather Station
@@ -344,7 +349,7 @@ void PacketDecoder::decodeWN34(uint8_t *buf, uint8_t len, int rssi) {
 // - B: 8 bit Bitsum (sum without carry, XOR) of the 16 data bytes
 void PacketDecoder::decodeWH24(uint8_t *buf, uint8_t len, int rssi) {
     if(len < 17) {
-        printf("WH24 - can't decode need at least 17 bytes, have %u\r\n", len);
+        LOG_WARNING("WH24 - can't decode need at least 17 bytes, have %u", len);
         return;
     }
 
@@ -369,9 +374,11 @@ void PacketDecoder::decodeWH24(uint8_t *buf, uint8_t len, int rssi) {
     uint8_t checksum = buf[16];
     int calc = calcChecksum(buf, 16);
     float tempF = (((float) temperature) / 10.0f) - 40.0f;
-    printf("%u - WH24 - id 0x%04X, Temp: %.1f, hum: %u, rainfail: %u, uv: %u, light %u, lowBat: %u, rssi: %d\r\n", HAL_GetTick(), id, tempF, humidity, rainfall, uv, light, lowBattery, rssi);
+
     if(checksum != calc) {
-        printf("\tInvalid checksum - rx 0x%02X, calc 0x%02X\r\n", checksum, calc);
+        LOG_WARNING("WH24 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+    } else {
+        LOG_INFO("WH24 - id 0x%04X, Temp: %.1f, hum: %u, rainfail: %u, uv: %u, light %u, lowBat: %u, rssi: %d", id, tempF, humidity, rainfall, uv, light, lowBattery, rssi);
     }
 
 }
@@ -392,7 +399,7 @@ void PacketDecoder::decodeWH24(uint8_t *buf, uint8_t len, int rssi) {
 // WH0290 - id 0xCA, PM2.5: 10, PM10.0: 10, Chk: 0xE6, Clc: 0x60
 void PacketDecoder::decodeWH0290(uint8_t *buf, uint8_t len, int rssi) {
     if(len < 8) {
-        printf("WH0290 - can't decode need at least 8 bytes, have %u\r\n", len);
+        LOG_WARNING("WH0290 - can't decode need at least 8 bytes, have %u", len);
         return;
     }
 
@@ -409,8 +416,9 @@ void PacketDecoder::decodeWH0290(uint8_t *buf, uint8_t len, int rssi) {
     int calc = calcChecksum(buf, 7);
     float pm25f = ((float) pm25) / 10.0f;
     float pm10f = ((float) pm10) / 10.0f;
-    printf("%u - WH0290 - id 0x%02X, PM2.5: %.1f, PM10.0: %.1f, Bat: %u, rssi: %d\r\n", HAL_GetTick(), id, pm25f, pm10f, battery, rssi);
     if(checksum != calc) {
-        printf("\tInvalid checksum - rx 0x%02X, calc 0x%02X\r\n", checksum, calc);
+        LOG_WARNING("WH0290 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+    } else {
+        LOG_INFO("WH0290 - id 0x%02X, PM2.5: %.1f, PM10.0: %.1f, Bat: %u, rssi: %d", id, pm25f, pm10f, battery, rssi);
     }
 }

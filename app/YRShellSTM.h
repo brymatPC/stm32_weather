@@ -7,7 +7,6 @@
 // External components
 #include <YRShell.h>
 
-class DebugLog;
 class S2LPInterface;
 
 typedef enum {

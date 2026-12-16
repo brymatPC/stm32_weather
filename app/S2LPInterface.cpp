@@ -1,4 +1,5 @@
 #include "S2LPInterface.h"
+#include "SimpleLogger.h"
 
 #include "s2lp.h"
 #include "S2LP_PktBasic.h"
@@ -64,7 +65,7 @@ void S2LPInterface::initRadio()
     xRadioInit.lBandwidth = 250000;
 
     err = S2LPRadioInit(&xRadioInit);
-    printf("S2LPRadioInit ret %u\r\n", err);
+    LOG_INFO("S2LPRadioInit ret %u", err);
 
     // CS_BLANKING enabled
     cRegAddress = 0x1F;
@@ -91,7 +92,7 @@ void S2LPInterface::initRadio()
     S2LPSpiWriteRegisters(cRegAddress, cNbBytes, buffer);
     HAL_Delay(10);
 
-    printf("initRadio called\r\n");
+    LOG_INFO("initRadio called");
 }
 
 void S2LPInterface::start() {
@@ -105,7 +106,7 @@ void S2LPInterface::start() {
     xGpio.xS2LPGpioMode = (S2LPGpioMode)(3);
     xGpio.xS2LPGpioIO = (S2LPGpioIO)(S2LP_GPIO_DIG_OUT_RX_STATE);
     S2LPGpioInit(&xGpio);
-    printf("S2LPGpioInit\r\n");
+    LOG_INFO("S2LPGpioInit");
     HAL_Delay(10);
 
     // Enable dynamic carrier sense
@@ -128,7 +129,7 @@ void S2LPInterface::start() {
     xBasicInit.xDataWhitening = SFunctionalState::S_DISABLE;
 
     S2LPPktBasicInit(&xBasicInit);
-    printf("S2LPPktBasicInit\r\n");
+    LOG_INFO("S2LPPktBasicInit");
     HAL_Delay(10);
 
     // Set packet length to 24 bytes
@@ -140,9 +141,9 @@ void S2LPInterface::start() {
     HAL_Delay(10);
 
     S2LPPacketHandlerSetRxMode((DirectRx) 0x00);
-    printf("S2LPDirectRfSetRxMode\r\n");
+    LOG_INFO("S2LPDirectRfSetRxMode");
     HAL_Delay(10);
 
     S2LPCmdStrobeCommand(CMD_RX);
-    printf("S2LPInterface::start\r\n");
+    LOG_INFO("S2LPInterface::start");
 }

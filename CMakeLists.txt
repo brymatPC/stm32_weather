@@ -54,6 +54,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_SOURCE_DIR}/app/S2LPInterface.cpp
     ${CMAKE_SOURCE_DIR}/app/Ethernet.cpp
     ${CMAKE_SOURCE_DIR}/app/RealTimeClock.c
+    ${CMAKE_SOURCE_DIR}/app/SimpleLogger.c
 )
 
 # Add include paths

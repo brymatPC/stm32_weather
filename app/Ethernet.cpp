@@ -1,4 +1,5 @@
 #include "Ethernet.h"
+#include "SimpleLogger.h"
 
 #include <lwip.h>
 #include <lwip/init.h>
@@ -12,9 +13,9 @@ static err_t receiveEvent(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t
 
 static void linkStatusUpdated(struct netif *netif) {
     if(netif_is_up(netif)) {
-        printf("Ethernet up\r\n");
+        LOG_INFO("Ethernet up");
     } else {
-        printf("Ethernet down\r\n");
+        LOG_INFO("Ethernet down");
     }
 }
 
@@ -135,7 +136,7 @@ void Ethernet::slice() {
 
     if(m_sntpStartTimer.isNextInterval()) {
         if(sntp_enabled() != 1 && isNetworkConnected()) {
-            printf("Initializing SNTP\r\n");
+            LOG_INFO("Initializing SNTP");
             initSntp();
         }
     }
@@ -157,7 +158,7 @@ void Ethernet::slice() {
 void Ethernet::printIpAddress() {
     if (!ip4_addr_isany_val(*netif_ip4_addr(&m_gnetif))) {
         char *ip_str = ip4addr_ntoa(netif_ip4_addr(&m_gnetif));
-        printf("IP Address: %s\n", ip_str);
+        LOG_INFO("IP Address: %s", ip_str);
     }
 }
 
@@ -170,11 +171,11 @@ void Ethernet::newConnection(struct tcp_pcb *newpcb, err_t err) {
         m_pclient = newpcb;
         tcp_arg(m_pclient, (void *) this);
         tcp_recv(m_pclient, receiveEvent);
-        printf("TCP Connection, IP %s, Port: %u\r\n", ipaddr_ntoa(&m_pclient->remote_ip), m_pclient->remote_port);
+        LOG_INFO("TCP Connection, IP %s, Port: %u", ipaddr_ntoa(&m_pclient->remote_ip), m_pclient->remote_port);
     }
 }
 void Ethernet::closeConnection() {
-    printf("Client disconnected\r\n");
+    LOG_INFO("Client disconnected\r\n");
     m_pclient = nullptr;
 }
 void Ethernet::receive(struct pbuf *p, err_t err) {
