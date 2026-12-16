@@ -15,6 +15,8 @@ typedef enum {
 
     SE_CC_hardReset,
 
+    SE_CC_printRtc,
+
     SE_CC_radioInit,
     SE_CC_radioStart,
 
@@ -22,6 +24,9 @@ typedef enum {
 } SE_CC_functions;
 
 class YRShellSTM : public virtual YRShellBase<2048, 128, 128, 16, 16, 16, 8, 256, 512, 256, 512, 128> {
+private:
+
+    void printRtc();
 protected:
     bool m_initialized;
 

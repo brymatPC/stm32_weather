@@ -4,6 +4,7 @@
 #include <lwip/init.h>
 #include <lwip/tcp.h>
 #include <lwip/ip4_addr.h>
+#include <lwip/apps/sntp.h>
 
 static void linkStatusUpdated(struct netif *netif);
 static err_t acceptConnection(void *arg, struct tcp_pcb *newpcb, err_t err);
@@ -50,6 +51,7 @@ Ethernet::Ethernet() :
     m_timer.setInterval(25);
     m_logTimer.setInterval(2000);
     m_linkCheckTimer.setInterval(100);
+    m_sntpStartTimer.setInterval(5000);
 }
 Ethernet::~Ethernet() {
 
@@ -87,6 +89,12 @@ void Ethernet::init(CircularQBase<char> *inQ, CircularQBase<char> *outQ) {
     tcp_arg(m_plistener, (void *) this);
     tcp_accept(m_plistener, acceptConnection);
 }
+void Ethernet::initSntp() {
+    ipaddr_aton("0xC8A007BA", &m_sntpIp);
+    sntp_setoperatingmode(SNTP_OPMODE_POLL);
+    sntp_setserver(0, &m_sntpIp);
+    sntp_init();
+}
 void Ethernet::slice() {
     static char *m_txBuf;
     static size_t m_txLen = 0;
@@ -123,6 +131,13 @@ void Ethernet::slice() {
 
     if(m_linkCheckTimer.isNextInterval()) {
         ethernet_link_check_state(&m_gnetif);
+    }
+
+    if(m_sntpStartTimer.isNextInterval()) {
+        if(sntp_enabled() != 1 && isNetworkConnected()) {
+            printf("Initializing SNTP\r\n");
+            initSntp();
+        }
     }
 
     if(isNetworkConnected()) {

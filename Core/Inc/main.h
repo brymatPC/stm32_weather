@@ -54,7 +54,7 @@ extern "C" {
 void Error_Handler(void);
 
 /* USER CODE BEGIN EFP */
-
+void sntp_time_callback(uint32_t sec);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/

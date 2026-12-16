@@ -24,6 +24,7 @@ private:
     IntervalTimer m_timer;
     IntervalTimer m_logTimer;
     IntervalTimer m_linkCheckTimer;
+    IntervalTimer m_sntpStartTimer;
     uint32_t m_lastConnectTime;
     bool m_printConnection;
 
@@ -31,10 +32,12 @@ private:
     ip4_addr_t m_ipaddr;
     ip4_addr_t m_netmask;
     ip4_addr_t m_gw;
+    ip4_addr_t m_sntpIp;
 
     struct tcp_pcb *m_plistener;
     struct tcp_pcb *m_pclient = nullptr;
 
+    void initSntp();
     void printIpAddress();
 
 public:

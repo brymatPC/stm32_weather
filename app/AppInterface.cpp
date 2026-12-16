@@ -25,6 +25,8 @@ CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_ethLogQ;
 DebugLog dlog;
 
 
+extern RTC_HandleTypeDef hrtc;
+
 int logChar(char c) {
     m_logQ.put(c);
     m_ethLogQ.put(c);
@@ -52,4 +54,64 @@ void initializeApp() {
 
 void updateApp() {
     Sliceable::sliceAll();
+}
+
+void rtcToTm(RTC_TimeTypeDef *sTime, RTC_DateTypeDef *sDate, struct tm *timeinfo) {
+    timeinfo->tm_sec  = sTime->Seconds;
+    timeinfo->tm_min  = sTime->Minutes;
+    timeinfo->tm_hour = sTime->Hours;
+    timeinfo->tm_mday = sDate->Date;
+    timeinfo->tm_mon  = sDate->Month - 1;
+    timeinfo->tm_year = sDate->Year + 100;
+    timeinfo->tm_isdst = -1; 
+}
+
+void updateRtcTime(struct tm *newTime) {
+    static char curTimeBuf[64];
+    static char newTimeBuf[64];
+    RTC_TimeTypeDef sTime = {0};
+    RTC_DateTypeDef sDate = {0};
+    struct tm curTime = {0};
+    HAL_RTC_GetTime(&hrtc, &sTime, RTC_FORMAT_BIN);
+    HAL_RTC_GetDate(&hrtc, &sDate, RTC_FORMAT_BIN);
+
+    rtcToTm(&sTime, &sDate, &curTime);
+
+    time_t curTimeSec = mktime(&curTime);
+    time_t newTimeSec = mktime(newTime);
+
+    if(abs(newTimeSec - curTimeSec) > 30) {
+        printf("SNTP time differs by more than 30 seconds, updating RTC\r\n");
+        strftime(curTimeBuf, sizeof(curTimeBuf), "%Y%m%d %H:%M:%S", &curTime);
+        strftime(newTimeBuf, sizeof(newTimeBuf), "%Y%m%d %H:%M:%S", newTime);
+        printf("SNTP: %s, RTC: %s\r\n", newTimeBuf, curTimeBuf);
+        sTime.Hours = newTime->tm_hour;
+        sTime.Minutes = newTime->tm_min;
+        sTime.Seconds = newTime->tm_sec;
+        sTime.DayLightSaving = 0;
+        sTime.StoreOperation = RTC_STOREOPERATION_RESET;
+        if (HAL_RTC_SetTime(&hrtc, &sTime, RTC_FORMAT_BIN) != HAL_OK) {
+            printf("Failed to set rtc time\r\n");
+        }
+        sDate.WeekDay = newTime->tm_wday;
+        sDate.Month = newTime->tm_mon + 1;
+        sDate.Date = newTime->tm_mday;
+        sDate.Year = newTime->tm_year - 100;
+        if (HAL_RTC_SetDate(&hrtc, &sDate, RTC_FORMAT_BIN) != HAL_OK) {
+            printf("Failed to set rtc date\r\n");
+        }
+    } else {
+        printf("SNTP time matches RTC, not updating\r\n");
+        strftime(curTimeBuf, sizeof(curTimeBuf), "%Y%m%d %H:%M:%S", &curTime);
+        strftime(newTimeBuf, sizeof(newTimeBuf), "%Y%m%d %H:%M:%S", newTime);
+        printf("SNTP: %s, RTC: %s\r\n", newTimeBuf, curTimeBuf);
+    }
+}
+
+// This callback gets triggered if the LWIP SNTP stack is initialized 
+void sntp_time_callback(uint32_t sec) {
+    time_t unix = sec;
+    struct tm timeinfo = {0};
+    gmtime_r(&unix, &timeinfo); // Converts unix time to human format. Unix must be global
+    updateRtcTime(&timeinfo);
 }
