@@ -41,6 +41,7 @@ void initializeApp() {
     ethernetMux.set(1, &m_shell.getInq(), &m_shell.getOutq());
     m_shell.init();
     m_shell.setS2LPInterface(&m_radio);
+    m_shell.setPacketDecoder(&m_packetDecoder);
     m_ethernet.init(ethernetMux.getInQ(), ethernetMux.getOutQ());
     m_packetDecoder.init();
     m_radio.init();

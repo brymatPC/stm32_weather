@@ -10,6 +10,12 @@ PacketDecoder::PacketDecoder() :
 {
     m_timer.setInterval(2000);
     m_fifoTimer.setInterval(2000);
+
+    for(int i=0; i < NUM_DEVICES; i++) {
+        m_deviceStats[i] = {0};
+        m_deviceStats[i].minRssi = INT32_MAX;
+        m_deviceStats[i].maxRssi = INT32_MIN;
+    }
 }
 
 PacketDecoder::~PacketDecoder() {
@@ -96,24 +102,81 @@ void PacketDecoder::parse() {
     }
 
     uint8_t family = m_fifoBuf[0];
+    int ret = ParseErrors::PE_UNKNOWN_DEVICE;
+    Devices device = Devices::WH24;
 
     switch(family) {
-    case 0x24: decodeWH24(m_fifoBuf, m_numFifoBytes, rssi); break;
-    case 0x30: decodeWH31E(m_fifoBuf, m_numFifoBytes, rssi); break;
-    case 0x34: decodeWN34(m_fifoBuf, m_numFifoBytes, rssi); break;
-    case 0x42: decodeWH0290(m_fifoBuf, m_numFifoBytes, rssi); break;
-    case 0x45: decodeWH45(m_fifoBuf, m_numFifoBytes, rssi); break;
-    case 0x51: decodeWH51(m_fifoBuf, m_numFifoBytes, rssi); break;
+    case 0x24: ret = decodeWH24(m_fifoBuf, m_numFifoBytes, rssi);   device = Devices::WH24;   break;
+    case 0x30: ret = decodeWH31E(m_fifoBuf, m_numFifoBytes, rssi);  device = Devices::WH31E;  break;
+    case 0x34: ret = decodeWN34(m_fifoBuf, m_numFifoBytes, rssi);   device = Devices::WN34;   break;
+    case 0x42: ret = decodeWH0290(m_fifoBuf, m_numFifoBytes, rssi); device = Devices::WH0290; break;
+    case 0x45: ret = decodeWH45(m_fifoBuf, m_numFifoBytes, rssi);   device = Devices::WH45;   break;
+    case 0x51: ret = decodeWH51(m_fifoBuf, m_numFifoBytes, rssi);   device = Devices::WH51;   break;
     default:
         // WH32B only uses top 4 bits for family
         if((family & 0xF0) == 0xE0) {
-            decodeWH32B(m_fifoBuf, m_numFifoBytes, rssi);
+            ret = decodeWH32B(m_fifoBuf, m_numFifoBytes, rssi);
+            device = Devices::WH32B;
         } else{
             LOG_WARNING("Unrecognized family code: 0x%02X", family);
         }
         break;
     }
+    if(ret == ParseErrors::PE_OK) {
+        updateStats(device, rssi);
+    }
     //printf("\r\n");
+}
+
+void PacketDecoder::getDeviceName(char *buf, Devices device) {
+    switch(device) {
+        case WH24:   sprintf(buf, "WH24  "); break;
+        case WH31E:  sprintf(buf, "WH31E "); break;
+        case WH32B:  sprintf(buf, "WH32B "); break;
+        case WN34:   sprintf(buf, "WN34  "); break;
+        case WH45:   sprintf(buf, "WH45  "); break;
+        case WH51:   sprintf(buf, "WH51  "); break;
+        case WH0290: sprintf(buf, "WH0290"); break;
+        default:     sprintf(buf, "UNKWN "); break;
+    }
+}
+
+void PacketDecoder::updateStats(Devices device, int rssi) {
+    deviceStats_t *pstats = &m_deviceStats[device];
+    pstats->numPackets++;
+    if(rssi > pstats->maxRssi) {
+        pstats->maxRssi = rssi;
+    }
+    if(rssi < pstats->minRssi) {
+        pstats->minRssi = rssi;
+    }
+    pstats->rssi[pstats->rssiIndex] = rssi;
+    pstats->rssiIndex++;
+    if(pstats->rssiIndex >= MAX_NUM_DEVICE_RSSI) {
+        pstats->rssiIndex = 0;
+        pstats->rssiFull = true;
+    }
+}
+
+void PacketDecoder::dumpStats() {
+    char devName[16];
+    for(int i=0; i < NUM_DEVICES; i++) {
+        getDeviceName(devName, (Devices) i);
+        if(m_deviceStats[i].numPackets == 0) {
+            LOG_INFO("Device %s: no packets rx", devName);
+            continue;
+        }
+        int numValues = MAX_NUM_DEVICE_RSSI;
+        if(!m_deviceStats[i].rssiFull) {
+            numValues = m_deviceStats[i].rssiIndex;
+        }
+        int sumRssi = 0;
+        for(int j=0; j < numValues; j++) {
+            sumRssi += m_deviceStats[i].rssi[j];
+        }
+        float aveRssi = ((float) sumRssi) / ((float) numValues);
+        LOG_INFO("Device %s: Num %u, Ave %.2f, Min %d, Max %d", devName, m_deviceStats[i].numPackets, aveRssi, m_deviceStats[i].minRssi, m_deviceStats[i].maxRssi);
+    }
 }
 
 // WH32B - Temperature, Humidity and Pressure Sensor
@@ -129,10 +192,11 @@ void PacketDecoder::parse() {
 // - X: 8 bit Bitsum (XOR) of the 6 data bytes (high and low nibble exchanged)
 // Example: FifoRx {16} {-93}: E5 22 74 3A 27 16 F2
 // WH32B - id 0x52, Temp: 628, Hum: 58, Pre: 10006, Chk: 0xF2, Clc: 0xF2
-void PacketDecoder::decodeWH32B(uint8_t *buf, uint8_t len, int rssi) {
+int PacketDecoder::decodeWH32B(uint8_t *buf, uint8_t len, int rssi) {
+    ParseErrors ret = PE_OK;
     if(len < 7) {
         LOG_WARNING("WH32B - can't decode need at least 7 bytes, have %u", len);
-        return;
+        return ParseErrors::PE_WRONG_LENGTH;
     }
 
     //uint8_t family = (buf[0] & 0xF0) >> 4;
@@ -152,10 +216,12 @@ void PacketDecoder::decodeWH32B(uint8_t *buf, uint8_t len, int rssi) {
     float presF = ((float) pressure) / 10.0f;
 
     if(checksum != calc) {
-        LOG_WARNING("H32B - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        LOG_WARNING("WH32B - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH32B - id 0x%02X, Temp: %.1f, Hum: %u, Pre: %.1f, rssi: %d", id, tempF, humidity, presF, rssi);
     }
+    return ret;
 }
 
 // WH45 - Indoor Air Quality
@@ -174,10 +240,11 @@ void PacketDecoder::decodeWH32B(uint8_t *buf, uint8_t len, int rssi) {
 // Example: 45 00 44 99 82 6E 3C 40 1E 80 39 06 0F 7D F7 60
 //          45 00 44 99 82 70 3D 40 16 80 23 06 FA 5E A8 60
 // id 0x4499, Temp: 22.2, Hum: 60, PM2.5: 3.0, PM10.0: 5.7, CO2: 1551 ppm, Chk: 0xF7
-void PacketDecoder::decodeWH45(uint8_t *buf, uint8_t len, int rssi) {
+int PacketDecoder::decodeWH45(uint8_t *buf, uint8_t len, int rssi) {
+    ParseErrors ret = PE_OK;
     if(len < 15) {
         LOG_WARNING("WH45 - can't decode need at least 15 bytes, have %u", len);
-        return;
+        return ParseErrors::PE_WRONG_LENGTH;
     }
 
     //uint8_t family = buf[0];
@@ -204,11 +271,12 @@ void PacketDecoder::decodeWH45(uint8_t *buf, uint8_t len, int rssi) {
 
     if(checksum != calc) {
         LOG_WARNING("WH45 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH45 - id 0x%02X, Temp: %.1f, Hum: %u, PM2.5: %.1f, PM10.0: %.1f, CO2: %u ppm, extPow: %u, bat: 0x%02X, rssi: %d",
                     id, tempF, humidity, pm25f, pm10f, co2, (battery == 0x06), battery, rssi);
     }
-
+    return ret;
 }
 
 // WH31E - Temperature and Humidity
@@ -220,10 +288,11 @@ void PacketDecoder::decodeWH45(uint8_t *buf, uint8_t len, int rssi) {
 // - H is Humidity
 // - X is CRC-8, poly 0x31, init 0x00
 // - A is SUM-8
-void PacketDecoder::decodeWH31E(uint8_t *buf, uint8_t len, int rssi) {
+int PacketDecoder::decodeWH31E(uint8_t *buf, uint8_t len, int rssi) {
+    ParseErrors ret = PE_OK;
     if(len < 7) {
         LOG_WARNING("WH31E - can't decode need at least 7 bytes, have %u", len);
-        return;
+        return ParseErrors::PE_WRONG_LENGTH;
     }
 
     //uint8_t family = buf[0];
@@ -240,10 +309,11 @@ void PacketDecoder::decodeWH31E(uint8_t *buf, uint8_t len, int rssi) {
 
     if(checksum != calc) {
         LOG_WARNING("WH31E - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH31E - id 0x%02X, Temp: %.1f, Hum: %u, rssi: %d", id, tempF, humidity, rssi);
     }
-
+    return ret;
 }
 
 // WH51 - Moisture Sensor
@@ -263,10 +333,11 @@ void PacketDecoder::decodeWH31E(uint8_t *buf, uint8_t len, int rssi) {
 //
 // Example: 51 C0 D9 C7 0C 7F 02 F8 AD FF FF FF 0E EE
 // WH51 - id 0xC0D9C7, Mois: 2, Chk: 0x0E, Clc: 0xE0
-void PacketDecoder::decodeWH51(uint8_t *buf, uint8_t len, int rssi) {
+int PacketDecoder::decodeWH51(uint8_t *buf, uint8_t len, int rssi) {
+    ParseErrors ret = PE_OK;
     if(len < 14) {
         LOG_WARNING("WH51 - can't decode need at least 14 bytes, have %u", len);
-        return;
+        return ParseErrors::PE_WRONG_LENGTH;
     }
 
     //uint8_t family = buf[0];
@@ -287,9 +358,11 @@ void PacketDecoder::decodeWH51(uint8_t *buf, uint8_t len, int rssi) {
     float batF = ((float) batteryV) / 10.0f;
     if(checksum != calc) {
         LOG_WARNING("WH51 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH51 - id 0x%04X, Mois: %u %%, Bat: %.1f, rssi: %d", id, moisture, batF, rssi);
     }
+    return ret;
 }
 
 // WN34 - Temperature
@@ -304,10 +377,11 @@ void PacketDecoder::decodeWH51(uint8_t *buf, uint8_t len, int rssi) {
 // - Z:{13} trail byte, not used.
 // Example: 34 00 BC DE 02 57 47 12 80 03 1E 43 33 1D FA 3F
 // WN34 - id 48350, Temp: 19.9, Bat: 1.42
-void PacketDecoder::decodeWN34(uint8_t *buf, uint8_t len, int rssi) {
+int PacketDecoder::decodeWN34(uint8_t *buf, uint8_t len, int rssi) {
+    ParseErrors ret = PE_OK;
     if(len < 9) {
         LOG_WARNING("WHN34 - can't decode need at least 9 bytes, have %u", len);
-        return;
+        return ParseErrors::PE_WRONG_LENGTH;
     }
 
     //uint8_t family = buf[0];
@@ -326,9 +400,11 @@ void PacketDecoder::decodeWN34(uint8_t *buf, uint8_t len, int rssi) {
 
     if(checksum != calc) {
         LOG_WARNING("WN34 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WN34 - id %u, Temp: %.1f, Bat: %.2f, rssi: %d", id, tempF, batF, rssi);
     }
+    return ret;
 }
 
 // WH24 - Outdoor Weather Station
@@ -347,10 +423,11 @@ void PacketDecoder::decodeWN34(uint8_t *buf, uint8_t len, int rssi) {
 // - L: 24 bit light value
 // - C: 8 bit CRC checksum of the 15 data bytes
 // - B: 8 bit Bitsum (sum without carry, XOR) of the 16 data bytes
-void PacketDecoder::decodeWH24(uint8_t *buf, uint8_t len, int rssi) {
+int PacketDecoder::decodeWH24(uint8_t *buf, uint8_t len, int rssi) {
+    ParseErrors ret = PE_OK;
     if(len < 17) {
         LOG_WARNING("WH24 - can't decode need at least 17 bytes, have %u", len);
-        return;
+        return ParseErrors::PE_WRONG_LENGTH;
     }
 
     //uint8_t family = buf[0];
@@ -377,10 +454,11 @@ void PacketDecoder::decodeWH24(uint8_t *buf, uint8_t len, int rssi) {
 
     if(checksum != calc) {
         LOG_WARNING("WH24 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH24 - id 0x%04X, Temp: %.1f, hum: %u, rainfail: %u, uv: %u, light %u, lowBat: %u, rssi: %d", id, tempF, humidity, rainfall, uv, light, lowBattery, rssi);
     }
-
+    return ret;
 }
 
 // WH0290 - Outdoor Air Quality
@@ -397,10 +475,11 @@ void PacketDecoder::decodeWH24(uint8_t *buf, uint8_t len, int rssi) {
 //
 // Example: 42 CA 40 0A 00 0A E6 46
 // WH0290 - id 0xCA, PM2.5: 10, PM10.0: 10, Chk: 0xE6, Clc: 0x60
-void PacketDecoder::decodeWH0290(uint8_t *buf, uint8_t len, int rssi) {
+int PacketDecoder::decodeWH0290(uint8_t *buf, uint8_t len, int rssi) {
+    ParseErrors ret = PE_OK;
     if(len < 8) {
         LOG_WARNING("WH0290 - can't decode need at least 8 bytes, have %u", len);
-        return;
+        return ParseErrors::PE_WRONG_LENGTH;
     }
 
     //uint8_t family = buf[0];
@@ -418,7 +497,9 @@ void PacketDecoder::decodeWH0290(uint8_t *buf, uint8_t len, int rssi) {
     float pm10f = ((float) pm10) / 10.0f;
     if(checksum != calc) {
         LOG_WARNING("WH0290 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH0290 - id 0x%02X, PM2.5: %.1f, PM10.0: %.1f, Bat: %u, rssi: %d", id, pm25f, pm10f, battery, rssi);
     }
+    return ret;
 }

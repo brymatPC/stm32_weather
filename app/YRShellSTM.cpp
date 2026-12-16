@@ -1,5 +1,6 @@
 #include "YRShellSTM.h"
 #include "S2LPInterface.h"
+#include "PacketDecoder.h"
 #include "Ethernet.h"
 #include "RealTimeClock.h"
 
@@ -10,8 +11,9 @@ static const FunctionEntry yrStmShellExtensionFunctions[] = {
 
     { SE_CC_printRtc,              "prtc"},
 
-    { SE_CC_radioInit,             "rinit" },
+    { SE_CC_radioInit,             "rinit"  },
     { SE_CC_radioStart,            "rstart" },
+    { SE_CC_radioDumpStats,        "rdump"  },
 };
 
 static FunctionDictionary dictionaryExtensionFunction( yrStmShellExtensionFunctions, YRSHELL_DICTIONARY_EXTENSION_FUNCTION );
@@ -58,6 +60,11 @@ void YRShellSTM::executeFunction( uint16_t n) {
         case SE_CC_radioStart:
             if(m_s2lpInterface) {
                 m_s2lpInterface->start();
+            }
+            break;
+        case SE_CC_radioDumpStats:
+            if(m_packetDecoder) {
+                m_packetDecoder->dumpStats();
             }
             break;
         default:

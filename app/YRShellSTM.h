@@ -8,6 +8,7 @@
 #include <YRShell.h>
 
 class S2LPInterface;
+class PacketDecoder;
 
 typedef enum {
     SE_CC_first = YRSHELL_DICTIONARY_EXTENSION_FUNCTION,
@@ -18,6 +19,7 @@ typedef enum {
 
     SE_CC_radioInit,
     SE_CC_radioStart,
+    SE_CC_radioDumpStats,
 
     SE_CC_last
 } SE_CC_functions;
@@ -27,6 +29,7 @@ protected:
     bool m_initialized;
 
     S2LPInterface *m_s2lpInterface;
+    PacketDecoder *m_packetDecoder;
 
     virtual void executeFunction( uint16_t n);
     virtual uint32_t shellSize( void) { return sizeof( *this); }
@@ -40,6 +43,7 @@ public:
 
     // Provide object instances to drive testing, can be nullptr
     void setS2LPInterface(S2LPInterface *s2lpInterface) {m_s2lpInterface = s2lpInterface;}
+    void setPacketDecoder(PacketDecoder *packetDecoder) {m_packetDecoder = packetDecoder;}
 
     virtual void slice( void);
 };
