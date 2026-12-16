@@ -140,6 +140,10 @@ void S2LPInterface::start() {
     S2LPSpiWriteRegisters(cRegAddress, cNbBytes, buffer);
     HAL_Delay(10);
 
+    // Enable LNA RX mode
+    S2LP_ManagementSetRangeExtender(RangeExtType::RANGE_EXT_SKYWORKS_SKY66420);
+    S2LP_ConfigRangeExt(FEM_RX);
+
     S2LPPacketHandlerSetRxMode((DirectRx) 0x00);
     LOG_INFO("S2LPDirectRfSetRxMode");
     HAL_Delay(10);
