@@ -17,6 +17,7 @@ static const FunctionEntry yrStmShellExtensionFunctions[] = {
     { SE_CC_radioInit,             "rinit"  },
     { SE_CC_radioStart,            "rstart" },
     { SE_CC_radioStop,             "rstop"  },
+    { SE_CC_radioDumpEeprom,       "ree"    },
     { SE_CC_radioDumpStats,        "rdump"  },
     { SE_CC_radioPins,             "rpins"  },
 };
@@ -70,6 +71,11 @@ void YRShellSTM::executeFunction( uint16_t n) {
         case SE_CC_radioStop:
             if(m_s2lpInterface) {
                 m_s2lpInterface->stop();
+            }
+            break;
+        case SE_CC_radioDumpEeprom:
+            if(m_s2lpInterface) {
+                m_s2lpInterface->dumpEeprom();
             }
             break;
         case SE_CC_radioDumpStats:

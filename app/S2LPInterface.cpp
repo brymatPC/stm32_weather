@@ -23,12 +23,16 @@ S2LPInterface::~S2LPInterface() {
 }
 
 void S2LPInterface::init() {
+
+    // Register peripherals and GPIO
     S2915A1_RADIO_Init();
 
+    // Initialize SPI Bus
     if( S2LP_Init() != S2LP_OK) {
         while(1){};
     }
 
+    // Initialize EEPROM GPIO
     S2915A1_EEPROM_Init(EEPROM_INSTANCE);
 
     // Restart Radio IC
@@ -226,4 +230,28 @@ void S2LPInterface::stop() {
 int S2LPInterface::calcRssi(uint8_t rssiReg) {
     int rssi = (int) rssiReg;
     return (rssi - 146);
+}
+
+void S2LPInterface::dumpEeprom() {
+    uint8_t tmpBuffer[32];
+    uint32_t status;
+
+    status = S2915A1_EEPROM_IsReady(EEPROM_INSTANCE);
+
+    if(status == 1) {
+        LOG_INFO("S2LP EEPROM is Ready");
+    } else {
+        LOG_WARNING("S2LP EEPROM is not ready, status 0x%08X", status);
+    }
+
+    S2915A1_EEPROM_ReadPage(EEPROM_INSTANCE, 0x0000, 32, tmpBuffer);
+
+    LOG_INFO("S2LP EEPROM (0-7)  : 0x%02X%02X%02X%02X%02X%02X%02X%02X", tmpBuffer[0], tmpBuffer[1], tmpBuffer[2], tmpBuffer[3], tmpBuffer[4], tmpBuffer[5], tmpBuffer[6], tmpBuffer[7]);
+    //LOG_INFO("S2LP EEPROM (8-15) : 0x%02X%02X%02X%02X%02X%02X%02X%02X", tmpBuffer[8], tmpBuffer[9], tmpBuffer[10], tmpBuffer[11], tmpBuffer[12], tmpBuffer[13], tmpBuffer[14], tmpBuffer[15]);
+    LOG_INFO("S2LP EEPROM (31) : 0x%02X", tmpBuffer[31]);
+
+    S2915A1_EEPROM_ReadPage(EEPROM_INSTANCE, 0x0021, 4, tmpBuffer);
+    LOG_INFO("S2LP EEPROM 0x0021 (0-3)  : 0x%02X%02X%02X%02X", tmpBuffer[0], tmpBuffer[1], tmpBuffer[2], tmpBuffer[3]);
+
+    LOG_INFO("S2LP Frequency Offset is %d", S2LP_ManagementGetOffset());
 }
