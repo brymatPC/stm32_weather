@@ -91,9 +91,8 @@ void Ethernet::init(CircularQBase<char> *inQ, CircularQBase<char> *outQ) {
     tcp_accept(m_plistener, acceptConnection);
 }
 void Ethernet::initSntp() {
-    ipaddr_aton("0xC8A007BA", &m_sntpIp);
     sntp_setoperatingmode(SNTP_OPMODE_POLL);
-    sntp_setserver(0, &m_sntpIp);
+    sntp_setservername(0, "time.nrc.ca");
     sntp_init();
 }
 void Ethernet::slice() {
