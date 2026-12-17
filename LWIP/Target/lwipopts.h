@@ -108,7 +108,7 @@
 #define LWIP_POSIX_SOCKETS_IO_NAMES 0
 #define SNTP_SERVER_DNS 1
 // Need to override to account for SNTP
-#define MEMP_NUM_SYS_TIMEOUT 6
+#define MEMP_NUM_SYS_TIMEOUT 7
 #define SNTP_SET_SYSTEM_TIME(sec) sntp_time_callback(sec);
 /* USER CODE END 1 */
 
