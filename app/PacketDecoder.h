@@ -9,10 +9,8 @@
 #include <utility/Sliceable.h>
 #include <utility/CircularQ.h>
 
-#define MAX_FIFO_BYTES (64)
 #define NUM_DEVICES (7)
 #define MAX_NUM_DEVICE_RSSI (50)
-
 
 typedef struct {
     uint32_t numPackets;
@@ -25,15 +23,6 @@ typedef struct {
 
 class PacketDecoder : public Sliceable {
 private:
-    enum States {
-        IDLE,
-        CHECK_FIFO,
-        READ_FIFO,
-        PARSE,
-        READ_RSSI,
-        COMPLETE
-    };
-
     enum Devices {
         WH24,
         WH31E,
@@ -53,7 +42,6 @@ private:
 
     deviceStats_t m_deviceStats[NUM_DEVICES];
 
-    static int calcRssi(uint8_t rssiReg);
     static int calcChecksum(uint8_t *buf, uint8_t len);
 
     static int decodeWH24(uint8_t *buf, uint8_t len, int rssi);
@@ -66,18 +54,12 @@ private:
 
     static void getDeviceName(char *buf, Devices device);
 
-    void parse();
     void updateStats(Devices device, int rssi);
 
 
 protected:
     bool m_initialized;
-    States m_state;
     IntervalTimer m_timer;
-    IntervalTimer m_fifoTimer;
-    uint8_t m_numFifoBytes;
-    uint8_t m_fifoBuf[MAX_FIFO_BYTES];
-    uint8_t m_rssi;
 public:
     PacketDecoder();
     virtual ~PacketDecoder();
@@ -85,6 +67,7 @@ public:
     virtual void init();
     virtual void slice(void);
 
+    void parse(uint8_t *buf, uint16_t len, int rssi);
     void dumpStats();
 
 };

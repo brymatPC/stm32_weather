@@ -19,7 +19,9 @@ typedef enum {
 
     SE_CC_radioInit,
     SE_CC_radioStart,
+    SE_CC_radioStop,
     SE_CC_radioDumpStats,
+    SE_CC_radioPins,
 
     SE_CC_last
 } SE_CC_functions;

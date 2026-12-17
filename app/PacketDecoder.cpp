@@ -1,15 +1,12 @@
 #include "PacketDecoder.h"
 #include "SimpleLogger.h"
 
-#include "s2lp.h"
-#include "s2915a1.h"
+#include <stdio.h>
 
 PacketDecoder::PacketDecoder() :
-    m_initialized(false),
-    m_state(States::IDLE)
+    m_initialized(false)
 {
     m_timer.setInterval(2000);
-    m_fifoTimer.setInterval(2000);
 
     for(int i=0; i < NUM_DEVICES; i++) {
         m_deviceStats[i] = {0};
@@ -22,10 +19,6 @@ PacketDecoder::~PacketDecoder() {
 
 }
 
-int PacketDecoder::calcRssi(uint8_t rssiReg) {
-    int rssi = (int) rssiReg;
-    return (rssi - 146);
-}
 
 int PacketDecoder::calcChecksum(uint8_t *buf, uint8_t len) {
     int sum = 0;
@@ -36,86 +29,38 @@ int PacketDecoder::calcChecksum(uint8_t *buf, uint8_t len) {
 }
 
 void PacketDecoder::init() {
-    S2915A1_LED_Off(S2915A1_LED);
+    m_initialized = true;
 }
 
 void PacketDecoder::slice() {
-    uint16_t status;
-    switch(m_state) {
-    case States::IDLE:
-        if(m_fifoTimer.isNextInterval()) {
-            S2915A1_LED_On(S2915A1_LED);
-            m_state = States::CHECK_FIFO;
-        }
-        break;
-    case States::CHECK_FIFO:
-        status = S2LP_ReadRegister(0x90, 1, &m_numFifoBytes);
-        if(m_numFifoBytes == 0) {
-            if((status & 0x0060) == 0) {
-                LOG_INFO("Fifo Empty, status: 0x%04X", status);
-            }
-            S2915A1_LED_Off(S2915A1_LED);
-            m_state = States::IDLE;
-        } else {
-            if(m_numFifoBytes > MAX_FIFO_BYTES) {
-                m_numFifoBytes = MAX_FIFO_BYTES;
-            }
-            m_state = States::READ_FIFO;
-        }
-        break;
-    case States::READ_FIFO:
-        S2LP_ReadFIFO(m_numFifoBytes, m_fifoBuf);
-        m_state = States::READ_RSSI;
-        break;
-    case States::READ_RSSI:
-        status = S2LP_ReadRegister(0xA2, 1, &m_rssi);
-        m_state = States::PARSE;
-        break;
-    case States::PARSE:
-        // printf("FifoRx {%u} {%d}: ", m_numFifoBytes, calcRssi(m_rssi));
-        // for(int i=0; i < m_numFifoBytes; i++) {
-        //     printf("%02X ", m_fifoBuf[i]);
-        // }
-        // printf("\r\n");
-        parse();
-        m_state = States::COMPLETE;
-        break;
-    case States::COMPLETE:
-        // Restart reception
-        S2LP_SendCommand(0x61);
-        S2915A1_LED_Off(S2915A1_LED);
-        m_state = States::IDLE;
-        break;
-    }
 }
 
-void PacketDecoder::parse() {
-    int rssi = calcRssi(m_rssi);
+void PacketDecoder::parse(uint8_t *buf, uint16_t len, int rssi) {
     // printf("%u - FifoRx {%u} {%d}: ", HAL_GetTick(), m_numFifoBytes, rssi);
     // for(int i=0; i < m_numFifoBytes; i++) {
     //     printf("%02X ", m_fifoBuf[i]);
     // }
     // printf("\r\n");
-    if(m_numFifoBytes < 6) {
+    if(len < 6) {
         LOG_WARNING("Packet too short to parse");
         return;
     }
 
-    uint8_t family = m_fifoBuf[0];
+    uint8_t family = buf[0];
     int ret = ParseErrors::PE_UNKNOWN_DEVICE;
     Devices device = Devices::WH24;
 
     switch(family) {
-    case 0x24: ret = decodeWH24(m_fifoBuf, m_numFifoBytes, rssi);   device = Devices::WH24;   break;
-    case 0x30: ret = decodeWH31E(m_fifoBuf, m_numFifoBytes, rssi);  device = Devices::WH31E;  break;
-    case 0x34: ret = decodeWN34(m_fifoBuf, m_numFifoBytes, rssi);   device = Devices::WN34;   break;
-    case 0x42: ret = decodeWH0290(m_fifoBuf, m_numFifoBytes, rssi); device = Devices::WH0290; break;
-    case 0x45: ret = decodeWH45(m_fifoBuf, m_numFifoBytes, rssi);   device = Devices::WH45;   break;
-    case 0x51: ret = decodeWH51(m_fifoBuf, m_numFifoBytes, rssi);   device = Devices::WH51;   break;
+    case 0x24: ret = decodeWH24(buf, len, rssi);   device = Devices::WH24;   break;
+    case 0x30: ret = decodeWH31E(buf, len, rssi);  device = Devices::WH31E;  break;
+    case 0x34: ret = decodeWN34(buf, len, rssi);   device = Devices::WN34;   break;
+    case 0x42: ret = decodeWH0290(buf, len, rssi); device = Devices::WH0290; break;
+    case 0x45: ret = decodeWH45(buf, len, rssi);   device = Devices::WH45;   break;
+    case 0x51: ret = decodeWH51(buf, len, rssi);   device = Devices::WH51;   break;
     default:
         // WH32B only uses top 4 bits for family
         if((family & 0xF0) == 0xE0) {
-            ret = decodeWH32B(m_fifoBuf, m_numFifoBytes, rssi);
+            ret = decodeWH32B(buf, len, rssi);
             device = Devices::WH32B;
         } else{
             LOG_WARNING("Unrecognized family code: 0x%02X", family);

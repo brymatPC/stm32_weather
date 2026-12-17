@@ -17,7 +17,7 @@ MultiplexerQ serialMux;
 MultiplexerQ ethernetMux;
 Ethernet m_ethernet;
 PacketDecoder m_packetDecoder;
-S2LPInterface m_radio;
+S2LPInterface m_radio(m_packetDecoder);
 
 CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_logQ;
 CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_ethLogQ;
