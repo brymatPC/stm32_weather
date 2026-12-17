@@ -416,11 +416,11 @@ int PacketDecoder::decodeWN34(uint8_t *buf, uint8_t len, int rssi) {
 // - B: 1 bit low battery indicator
 // - T: 11 bit Temperature (+40*10), top bit is low battery flag
 // - H: 8 bit Humidity
-// - W: 8 bit Wind speed
-// - G: 8 bit Gust speed
-// - R: 16 bit rainfall counter
+// - W: 8 bit Wind speed, factor is 1.12/8 for m/s
+// - G: 8 bit Gust speed, factor is 1.12 for m/s
+// - R: 16 bit rainfall tip counter (Each tip is 0.3 mm)
 // - U: 16 bit UV value
-// - L: 24 bit light value
+// - L: 24 bit light value, *10 lux
 // - C: 8 bit CRC checksum of the 15 data bytes
 // - B: 8 bit Bitsum (sum without carry, XOR) of the 16 data bytes
 int PacketDecoder::decodeWH24(uint8_t *buf, uint8_t len, int rssi) {
@@ -451,12 +451,13 @@ int PacketDecoder::decodeWH24(uint8_t *buf, uint8_t len, int rssi) {
     uint8_t checksum = buf[16];
     int calc = calcChecksum(buf, 16);
     float tempF = (((float) temperature) / 10.0f) - 40.0f;
-
+    float rainfallMm = ((float) rainfall) * 0.3f;
+    float lightLux = ((float) light) / 10.0f;
     if(checksum != calc) {
         LOG_WARNING("WH24 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
         ret = ParseErrors::PE_BAD_CRC;
     } else {
-        LOG_INFO("WH24 - id 0x%04X, Temp: %.1f, hum: %u, rainfail: %u, uv: %u, light %u, lowBat: %u, rssi: %d", id, tempF, humidity, rainfall, uv, light, lowBattery, rssi);
+        LOG_INFO("WH24 - id 0x%04X, Temp: %.1f, hum: %u, rainfail: %.2f, uv: %u, light %.1f lux, lowBat: %u, rssi: %d", id, tempF, humidity, rainfallMm, uv, lightLux, lowBattery, rssi);
     }
     return ret;
 }
