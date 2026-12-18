@@ -27,7 +27,6 @@ CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_ethLogQ;
 
 IntervalTimer m_uploadTimer;
 IntervalTimer m_uploadTimer2;
-uint8_t m_curIsmSensor = 0;
 
 char m_jsonBuf[512];
 char m_hostIp[16];
@@ -99,23 +98,17 @@ void updateApp() {
             bool connected = m_ethernet.isNetworkConnected();
             m_ethernet.getHostIp(m_hostIp, 16);
             m_uploadClient.updateConnectionStatus(connected, m_hostIp);
-
-            if(m_packetDecoder.deviceJsonReady(m_curIsmSensor)) {
+            dataUpload_t data;
+            if(m_packetDecoder.getUpload(data)) {
                 uint16_t len = 0;
-                char *route = m_packetDecoder.deviceRoute(m_curIsmSensor);
-                char *json = m_packetDecoder.deviceJson(m_curIsmSensor, &len);
+                char *route = m_packetDecoder.deviceRoute(data.device);
+                char *json = m_packetDecoder.deviceJson(data.jsonIndex);
+                len = strlen(json);
                 if(route && json && len > 0) {
                     m_uploadClient.sendFile(route, json, len);
                 } else {
-                    LOG_WARNING("Device %u is ready, but invalid data", m_curIsmSensor);
+                    LOG_WARNING("Device %u is ready, but invalid data", data.device);
                 }
-            } else {
-                LOG_INFO("Device %u is not ready", m_curIsmSensor);
-            }
-
-            m_curIsmSensor++;
-            if(m_curIsmSensor >= NUM_DEVICES) {
-                m_curIsmSensor = 0;
             }
         } else {
             LOG_INFO("Upload client is busy");

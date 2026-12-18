@@ -13,6 +13,7 @@
 #define MAX_NUM_DEVICE_RSSI (50)
 #define ISM_MAX_JSON_LEN (256)
 #define ISM_MAX_ROUTE_LEN (64)
+#define ISM_NUM_DATA   (12)
 
 typedef struct {
     uint32_t numPackets;
@@ -25,9 +26,7 @@ typedef struct {
 
 typedef struct {
     uint8_t device;
-    char *json;
-    uint16_t len;
-    bool ready;
+    uint8_t jsonIndex;
 } dataUpload_t;
 
 enum Devices {
@@ -51,9 +50,10 @@ private:
     };
 
     deviceStats_t m_deviceStats[NUM_DEVICES];
-    dataUpload_t m_deviceData[NUM_DEVICES];
-    char m_deviceJson[NUM_DEVICES][ISM_MAX_JSON_LEN];
+    char m_deviceJson[ISM_NUM_DATA][ISM_MAX_JSON_LEN];
     char m_deviceRoutes[NUM_DEVICES][ISM_MAX_ROUTE_LEN];
+    uint8_t m_jsonIndex;
+    CircularQ<dataUpload_t, 8> m_dataUploadQ;
 
     char m_timestamp[64];
 
@@ -70,7 +70,7 @@ private:
     static void getDeviceName(char *buf, Devices device);
 
     void updateStats(Devices device, int rssi);
-
+    void addDataUpload(Devices device);
 
 protected:
     bool m_initialized;
@@ -85,9 +85,10 @@ public:
     void parse(uint8_t *buf, uint16_t len, int rssi);
     void dumpStats();
 
-    bool deviceJsonReady(uint8_t device);
-    char *deviceJson(uint8_t device, uint16_t *len);
+    char *deviceJson(uint8_t index);
     char *deviceRoute(uint8_t device);
+
+    bool getUpload(dataUpload_t &data);
 
 };
 

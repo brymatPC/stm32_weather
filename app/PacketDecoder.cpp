@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 PacketDecoder::PacketDecoder() :
+    m_jsonIndex(0),
     m_initialized(false)
 {
     m_timer.setInterval(2000);
@@ -134,6 +135,17 @@ void PacketDecoder::dumpStats() {
     }
 }
 
+void PacketDecoder::addDataUpload(Devices device) {
+    if(m_dataUploadQ.spaceAvailable(1)) {
+        dataUpload_t data ={device, m_jsonIndex};
+        m_dataUploadQ.put(data);
+        m_jsonIndex++;
+        if(m_jsonIndex >= ISM_NUM_DATA) {
+            m_jsonIndex = 0;
+        }
+    }
+}
+
 // WH32B - Temperature, Humidity and Pressure Sensor
 // Format: MI IT TT HH PP PP CC XX
 // - M: 4 bit Model code, 0xd: old model, 0xe: new model.
@@ -176,17 +188,17 @@ int PacketDecoder::decodeWH32B(uint8_t *buf, uint8_t len, int rssi) {
     } else {
         LOG_INFO("WH32B - id 0x%02X, Temp: %.1f, Hum: %u, Pre: %.1f, rssi: %d", id, tempF, humidity, presF, rssi);
 
-        getRtc(m_timestamp, 64);
-        float batF = 1.5f;
-        if(lowBattery) {
-            batF = 1.2f;
+        if(m_dataUploadQ.spaceAvailable(1)) {
+            getRtc(m_timestamp, 64);
+            float batF = 1.5f;
+            if(lowBattery) {
+                batF = 1.2f;
+            }
+            // {"time" : "2026-02-15T15:41:15Z", "id":82, "bat" : 1, "temp" : 22.5, "hum" : 47, "pres" : 1009.500, "rssi" : -23.0}
+            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"pres\":%.1f,\"rssi\":%.1f}",
+                m_timestamp, id, batF, tempF, (float) humidity, presF, (float) rssi);
+            addDataUpload(WH32B);
         }
-        // {"time" : "2026-02-15T15:41:15Z", "id":82, "bat" : 1, "temp" : 22.5, "hum" : 47, "pres" : 1009.500, "rssi" : -23.0}
-        snprintf(m_deviceJson[WH32B], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"pres\":%.1f,\"rssi\":%.1f}",
-            m_timestamp, id, batF, tempF, (float) humidity, presF, (float) rssi);
-        m_deviceData[WH32B].json = m_deviceJson[WH32B];
-        m_deviceData[WH32B].len = strlen(m_deviceJson[WH32B]);
-        m_deviceData[WH32B].ready = true;
     }
     return ret;
 }
@@ -242,26 +254,25 @@ int PacketDecoder::decodeWH45(uint8_t *buf, uint8_t len, int rssi) {
     } else {
         LOG_INFO("WH45 - id 0x%02X, Temp: %.1f, Hum: %u, PM2.5: %.1f, PM10.0: %.1f, CO2: %u ppm, extPow: %u, bat: 0x%02X, rssi: %d",
                     id, tempF, humidity, pm25f, pm10f, co2, (battery == 0x06), battery, rssi);
-
-        getRtc(m_timestamp, 64);
-        float batF = 1.5f;
-        if(battery != 0x06) {
-            switch(battery) {
-                case 0x05: batF=1.5f; break;
-                case 0x04: batF=1.4f; break;
-                case 0x03: batF=1.3f; break;
-                case 0x02: batF=1.2f; break;
-                case 0x01: batF=1.1f; break;
-                case 0x00: batF=1.0f; break;
-                default: batF=1.5f; break;
+        if(m_dataUploadQ.spaceAvailable(1)) {
+            getRtc(m_timestamp, 64);
+            float batF = 1.5f;
+            if(battery != 0x06) {
+                switch(battery) {
+                    case 0x05: batF=1.5f; break;
+                    case 0x04: batF=1.4f; break;
+                    case 0x03: batF=1.3f; break;
+                    case 0x02: batF=1.2f; break;
+                    case 0x01: batF=1.1f; break;
+                    case 0x00: batF=1.0f; break;
+                    default: batF=1.5f; break;
+                }
             }
+            // {"time" : "2026-02-15T15:42:10Z", "id" : 17561, "bat" : 1.5, "temp" : 21.000, "hum" : 54, "pm25" : 1.7, "pm10" : 2.5, "co2" : 633.0, "extPow" : 1, "rssi" : -25.2}
+            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"pm25\":%.1f,\"pm10\":%.1f,\"co2\":%.1f,\"extPow\":%u,\"rssi\":%.1f}",
+                m_timestamp, id, batF, tempF, (float) humidity, pm25f, pm10f, (float) co2, (battery == 0x06), (float) rssi);
+            addDataUpload(WH45);
         }
-        // {"time" : "2026-02-15T15:42:10Z", "id" : 17561, "bat" : 1.5, "temp" : 21.000, "hum" : 54, "pm25" : 1.7, "pm10" : 2.5, "co2" : 633.0, "extPow" : 1, "rssi" : -25.2}
-        snprintf(m_deviceJson[WH45], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"pm25\":%.1f,\"pm10\":%.1f,\"co2\":%.1f,\"extPow\":%u,\"rssi\":%.1f}",
-            m_timestamp, id, batF, tempF, (float) humidity, pm25f, pm10f, (float) co2, (battery == 0x06), (float) rssi);
-        m_deviceData[WH45].json = m_deviceJson[WH45];
-        m_deviceData[WH45].len = strlen(m_deviceJson[WH45]);
-        m_deviceData[WH45].ready = true;
     }
     return ret;
 }
@@ -299,18 +310,17 @@ int PacketDecoder::decodeWH31E(uint8_t *buf, uint8_t len, int rssi) {
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH31E - id 0x%02X, Temp: %.1f, Hum: %u, rssi: %d", id, tempF, humidity, rssi);
-
-        getRtc(m_timestamp, 64);
-        float batF = 1.5f;
-        if(lowBattery) {
-            batF = 1.2f;
+        if(m_dataUploadQ.spaceAvailable(1)) {
+            getRtc(m_timestamp, 64);
+            float batF = 1.5f;
+            if(lowBattery) {
+                batF = 1.2f;
+            }
+            // {"time" : "2026-02-16T11:28:54Z", "id" : 186, "bat" : 1.5, "temp" : 9.100, "hum" : 87, "rssi" : -23.1}
+            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"rssi\":%.1f}",
+                m_timestamp, id, batF, tempF, (float) humidity, (float) rssi);
+            addDataUpload(WH31E);
         }
-        // {"time" : "2026-02-16T11:28:54Z", "id" : 186, "bat" : 1.5, "temp" : 9.100, "hum" : 87, "rssi" : -23.1}
-        snprintf(m_deviceJson[WH31E], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"rssi\":%.1f}",
-            m_timestamp, id, batF, tempF, (float) humidity, (float) rssi);
-        m_deviceData[WH31E].json = m_deviceJson[WH31E];
-        m_deviceData[WH31E].len = strlen(m_deviceJson[WH31E]);
-        m_deviceData[WH31E].ready = true;
     }
     return ret;
 }
@@ -360,14 +370,13 @@ int PacketDecoder::decodeWH51(uint8_t *buf, uint8_t len, int rssi) {
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH51 - id 0x%04X, Mois: %u %%, Bat: %.1f, rssi: %d", id, moisture, batF, rssi);
-
-        getRtc(m_timestamp, 64);
-        // {"time" : "2026-02-16T11:16:03Z", "id" : c0d9c7, "bat" : 0.667, "mois" : 29, "rssi" : -25.2}
-        snprintf(m_deviceJson[WH51], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"mois\":%u,\"rssi\":%.1f}",
-            m_timestamp, id, batF, moisture, (float) rssi);
-        m_deviceData[WH51].json = m_deviceJson[WH51];
-        m_deviceData[WH51].len = strlen(m_deviceJson[WH51]);
-        m_deviceData[WH51].ready = true;
+        if(m_dataUploadQ.spaceAvailable(1)) {
+            getRtc(m_timestamp, 64);
+            // {"time" : "2026-02-16T11:16:03Z", "id" : c0d9c7, "bat" : 0.667, "mois" : 29, "rssi" : -25.2}
+            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"mois\":%u,\"rssi\":%.1f}",
+                m_timestamp, id, batF, moisture, (float) rssi);
+            addDataUpload(WH51);
+        }
     }
     return ret;
 }
@@ -410,14 +419,13 @@ int PacketDecoder::decodeWN34(uint8_t *buf, uint8_t len, int rssi) {
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WN34 - id %u, Temp: %.1f, Bat: %.2f, rssi: %d", id, tempF, batF, rssi);
-
-        getRtc(m_timestamp, 64);
-        // {"time":"2026-09-30T17:21:19Z","id":48350,"bat":1.0,"temp":19.8,"rssi":-12.1}
-        snprintf(m_deviceJson[WN34], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"rssi\":%.1f}",
-            m_timestamp, id, batF, tempF, (float) rssi);
-        m_deviceData[WN34].json = m_deviceJson[WN34];
-        m_deviceData[WN34].len = strlen(m_deviceJson[WN34]);
-        m_deviceData[WN34].ready = true;
+        if(m_dataUploadQ.spaceAvailable(1)) {
+            getRtc(m_timestamp, 64);
+            // {"time":"2026-09-30T17:21:19Z","id":48350,"bat":1.0,"temp":19.8,"rssi":-12.1}
+            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"rssi\":%.1f}",
+                m_timestamp, id, batF, tempF, (float) rssi);
+            addDataUpload(WN34);
+        }
     }
     return ret;
 }
@@ -474,17 +482,17 @@ int PacketDecoder::decodeWH24(uint8_t *buf, uint8_t len, int rssi) {
     } else {
         LOG_INFO("WH24 - id 0x%04X, Temp: %.1f, hum: %u, rainfail: %.2f, uv: %u, light %.1f lux, lowBat: %u, rssi: %d", id, tempF, humidity, rainfallMm, uv, lightLux, lowBattery, rssi);
 
-        getRtc(m_timestamp, 64);
-        float batF = 1.5f;
-        if(lowBattery) {
-            batF = 1.2f;
+        if(m_dataUploadQ.spaceAvailable(1)) {
+            getRtc(m_timestamp, 64);
+            float batF = 1.5f;
+            if(lowBattery) {
+                batF = 1.2f;
+            }
+            // {"time" : "2026-02-15T15:44:04Z", "id" : 64, "bat" : 1, "temp" : 5.5, "hum" : 81, "wind_dir_deg" : 159, "wind_avg_m_s" : 0.420, "wind_max_m_s" : 1.120, "rain_mm" : 459.3, "light_lux" : 9889.000, "rssi" : -30.1}
+            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"wind_dir_deg\":%.1f,\"wind_avg_m_s\":%.1f,\"wind_max_m_s\":%.1f,\"rain_mm\":%.1f,\"light_lux\":%.1f,\"rssi\":%.1f}",
+                m_timestamp, id, batF, tempF, (float) humidity, 0.0f, 0.0f, 0.0f, rainfallMm, lightLux, (float) rssi);
+            addDataUpload(WH24);
         }
-        // {"time" : "2026-02-15T15:44:04Z", "id" : 64, "bat" : 1, "temp" : 5.5, "hum" : 81, "wind_dir_deg" : 159, "wind_avg_m_s" : 0.420, "wind_max_m_s" : 1.120, "rain_mm" : 459.3, "light_lux" : 9889.000, "rssi" : -30.1}
-        snprintf(m_deviceJson[WH24], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"wind_dir_deg\":%.1f,\"wind_avg_m_s\":%.1f,\"wind_max_m_s\":%.1f,\"rain_mm\":%.1f,\"light_lux\":%.1f,\"rssi\":%.1f}",
-            m_timestamp, id, batF, tempF, (float) humidity, 0.0f, 0.0f, 0.0f, rainfallMm, lightLux, (float) rssi);
-        m_deviceData[WH24].json = m_deviceJson[WH24];
-        m_deviceData[WH24].len = strlen(m_deviceJson[WH24]);
-        m_deviceData[WH24].ready = true;
     }
     return ret;
 }
@@ -528,40 +536,40 @@ int PacketDecoder::decodeWH0290(uint8_t *buf, uint8_t len, int rssi) {
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH0290 - id 0x%02X, PM2.5: %.1f, PM10.0: %.1f, Bat: %u, rssi: %d", id, pm25f, pm10f, battery, rssi);
-
-        getRtc(m_timestamp, 64);
-        float batF = 1.5f;
-        switch(battery) {
-            case 0x05: batF=1.5f; break;
-            case 0x04: batF=1.4f; break;
-            case 0x03: batF=1.3f; break;
-            case 0x02: batF=1.2f; break;
-            case 0x01: batF=1.1f; break;
-            case 0x00: batF=1.0f; break;
-            default: batF=1.5f; break;
+        if(m_dataUploadQ.spaceAvailable(1)) {
+            getRtc(m_timestamp, 64);
+            float batF = 1.5f;
+            switch(battery) {
+                case 0x05: batF=1.5f; break;
+                case 0x04: batF=1.4f; break;
+                case 0x03: batF=1.3f; break;
+                case 0x02: batF=1.2f; break;
+                case 0x01: batF=1.1f; break;
+                case 0x00: batF=1.0f; break;
+                default: batF=1.5f; break;
+            }
+            // {"time" : "2026-02-15T15:43:54Z", "id" : 202, "bat" : 1.0, "pm25" : 1, "pm10" : 1, "rssi" : -27.2}
+            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"pm25\":%.1f,\"pm10\":%.1f,\"rssi\":%.1f}",
+                m_timestamp, id, batF, pm25f, pm10f, (float) rssi);
+            addDataUpload(WH0290);
         }
-        // {"time" : "2026-02-15T15:43:54Z", "id" : 202, "bat" : 1.0, "pm25" : 1, "pm10" : 1, "rssi" : -27.2}
-        snprintf(m_deviceJson[WH0290], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"pm25\":%.1f,\"pm10\":%.1f,\"rssi\":%.1f}",
-            m_timestamp, id, batF, pm25f, pm10f, (float) rssi);
-        m_deviceData[WH0290].json = m_deviceJson[WH0290];
-        m_deviceData[WH0290].len = strlen(m_deviceJson[WH0290]);
-        m_deviceData[WH0290].ready = true;
     }
     return ret;
 }
 
-bool PacketDecoder::deviceJsonReady(uint8_t device) {
-    if(device >= NUM_DEVICES) return false;
-    return m_deviceData[device].ready;
-}
-char *PacketDecoder::deviceJson(uint8_t device, uint16_t *len) {
-    if(device >= NUM_DEVICES) return nullptr;
-    m_deviceData[device].ready = false;
-    *len = m_deviceData[device].len;
-    return m_deviceData[device].json;
+char *PacketDecoder::deviceJson(uint8_t index) {
+    if(index >= ISM_NUM_DATA) return nullptr;
+    return m_deviceJson[index];
 
 }
 char *PacketDecoder::deviceRoute(uint8_t device) {
     if(device >= NUM_DEVICES) return nullptr;
     return m_deviceRoutes[device];
+}
+bool PacketDecoder::getUpload(dataUpload_t &data) {
+    if(m_dataUploadQ.valueAvailable(1)) {
+        data = m_dataUploadQ.get();
+        return true;
+    }
+    return false;
 }
