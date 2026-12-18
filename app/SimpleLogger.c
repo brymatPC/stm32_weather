@@ -5,7 +5,7 @@
 #include <stdarg.h>
 
 void log_message(char const * const filename, int const linenum, logLevel_t const level, char const * const msg, ...) {
-    printf("%-6u ", HAL_GetTick());
+    printf("%-8u ", HAL_GetTick());
 
     char file_str[30];
     snprintf(file_str, 29, "%s.%d", filename, linenum);

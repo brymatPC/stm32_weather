@@ -66,7 +66,7 @@ void UploadDataClient::sendHeader() {
     }
 }
 void UploadDataClient::sendFile(char *route, char *file, unsigned len) {
-    LOG_INFO("Uploading data to: '%s', len: %u", route, len);
+    LOG_TRACE("Uploading data to: '%s', len: %u", route, len);
     if(route != nullptr && file != nullptr && len > 0) {
         m_routeToSend = route;
         m_fileToSend = file;
@@ -94,7 +94,7 @@ int32_t UploadDataClient::socketConnect() {
         LOG_WARNING("Failed to connect, err %i", err);
         tcp_abort(m_pclient);
     }
-    LOG_INFO("Connection started");
+    LOG_TRACE("Connection started");
     return 0;
 }
 void UploadDataClient::slice() {
