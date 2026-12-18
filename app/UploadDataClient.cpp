@@ -55,7 +55,7 @@ bool UploadDataClient::busy() {
     return m_state != STATE_IDLE || m_sendRequest;
 }
 void UploadDataClient::changeState( uint8_t newState) {
-    LOG_INFO("Change state from %u to %u", m_state, newState);
+    LOG_TRACE("Change state from %u to %u", m_state, newState);
     m_state = newState;
 }
 void UploadDataClient::sendHeader() {

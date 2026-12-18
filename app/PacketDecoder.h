@@ -11,6 +11,8 @@
 
 #define NUM_DEVICES (7)
 #define MAX_NUM_DEVICE_RSSI (50)
+#define ISM_MAX_JSON_LEN (256)
+#define ISM_MAX_ROUTE_LEN (64)
 
 typedef struct {
     uint32_t numPackets;
@@ -21,17 +23,25 @@ typedef struct {
     bool rssiFull;
 } deviceStats_t;
 
+typedef struct {
+    uint8_t device;
+    char *json;
+    uint16_t len;
+    bool ready;
+} dataUpload_t;
+
+enum Devices {
+    WH24,
+    WH31E,
+    WH32B,
+    WN34,
+    WH45,
+    WH51,
+    WH0290
+};
+
 class PacketDecoder : public Sliceable {
 private:
-    enum Devices {
-        WH24,
-        WH31E,
-        WH32B,
-        WN34,
-        WH45,
-        WH51,
-        WH0290
-    };
 
     enum ParseErrors {
         PE_OK = 0,
@@ -41,16 +51,21 @@ private:
     };
 
     deviceStats_t m_deviceStats[NUM_DEVICES];
+    dataUpload_t m_deviceData[NUM_DEVICES];
+    char m_deviceJson[NUM_DEVICES][ISM_MAX_JSON_LEN];
+    char m_deviceRoutes[NUM_DEVICES][ISM_MAX_ROUTE_LEN];
+
+    char m_timestamp[64];
 
     static int calcChecksum(uint8_t *buf, uint8_t len);
 
-    static int decodeWH24(uint8_t *buf, uint8_t len, int rssi);
-    static int decodeWH31E(uint8_t *buf, uint8_t len, int rssi);
-    static int decodeWH32B(uint8_t *buf, uint8_t len, int rssi);
-    static int decodeWN34(uint8_t *buf, uint8_t len, int rssi);
-    static int decodeWH45(uint8_t *buf, uint8_t len, int rssi);
-    static int decodeWH51(uint8_t *buf, uint8_t len, int rssi);
-    static int decodeWH0290(uint8_t *buf, uint8_t len, int rssi);
+    int decodeWH24(uint8_t *buf, uint8_t len, int rssi);
+    int decodeWH31E(uint8_t *buf, uint8_t len, int rssi);
+    int decodeWH32B(uint8_t *buf, uint8_t len, int rssi);
+    int decodeWN34(uint8_t *buf, uint8_t len, int rssi);
+    int decodeWH45(uint8_t *buf, uint8_t len, int rssi);
+    int decodeWH51(uint8_t *buf, uint8_t len, int rssi);
+    int decodeWH0290(uint8_t *buf, uint8_t len, int rssi);
 
     static void getDeviceName(char *buf, Devices device);
 
@@ -69,6 +84,10 @@ public:
 
     void parse(uint8_t *buf, uint16_t len, int rssi);
     void dumpStats();
+
+    bool deviceJsonReady(uint8_t device);
+    char *deviceJson(uint8_t device, uint16_t *len);
+    char *deviceRoute(uint8_t device);
 
 };
 
