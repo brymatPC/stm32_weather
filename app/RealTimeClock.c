@@ -19,7 +19,7 @@ static void rtcToTm(RTC_TimeTypeDef *sTime, RTC_DateTypeDef *sDate, struct tm *t
 static void printDateTime(char *prefix, struct tm *time) {
     static char timeBuf[64];
     strftime(timeBuf, sizeof(timeBuf), "%Y%m%d %H:%M:%S", time);
-    LOG_INFO("%s%s\r\n", prefix, timeBuf);
+    LOG_INFO("%s%s", prefix, timeBuf);
 }
 
 void printRtc(void) {
@@ -54,8 +54,8 @@ void updateRtcTime(struct tm *newTime) {
     time_t curTimeSec = mktime(&curTime);
     time_t newTimeSec = mktime(newTime);
 
-    if(llabs(newTimeSec - curTimeSec) > 30) {
-        LOG_INFO("SNTP time differs by more than 30 seconds, updating RTC\r\n");
+    if(newTimeSec != curTimeSec) {
+        LOG_INFO("SNTP time doesn't match, updating RTC");
         printDateTime("SNTP: ", &curTime);
         printDateTime("RTC:  ", newTime);
         sTime.Hours = newTime->tm_hour;
@@ -64,19 +64,17 @@ void updateRtcTime(struct tm *newTime) {
         sTime.DayLightSaving = 0;
         sTime.StoreOperation = RTC_STOREOPERATION_RESET;
         if (HAL_RTC_SetTime(&hrtc, &sTime, RTC_FORMAT_BIN) != HAL_OK) {
-            LOG_WARNING("Failed to set rtc time\r\n");
+            LOG_WARNING("Failed to set rtc time");
         }
         sDate.WeekDay = newTime->tm_wday;
         sDate.Month = newTime->tm_mon + 1;
         sDate.Date = newTime->tm_mday;
         sDate.Year = newTime->tm_year - 100;
         if (HAL_RTC_SetDate(&hrtc, &sDate, RTC_FORMAT_BIN) != HAL_OK) {
-            LOG_WARNING("Failed to set rtc date\r\n");
+            LOG_WARNING("Failed to set rtc date");
         }
     } else {
-        LOG_INFO("SNTP time matches RTC, not updating\r\n");
-        LOG_INFO("SNTP: ", &curTime);
-        LOG_INFO("RTC:  ", newTime);
+        LOG_INFO("SNTP time matches RTC, not updating");
     }
 }
 
