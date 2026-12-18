@@ -22,6 +22,7 @@ typedef struct {
     int rssi[MAX_NUM_DEVICE_RSSI];
     uint16_t rssiIndex;
     bool rssiFull;
+    uint32_t numCrcFailures;
 } deviceStats_t;
 
 typedef struct {

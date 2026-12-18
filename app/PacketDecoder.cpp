@@ -80,6 +80,8 @@ void PacketDecoder::parse(uint8_t *buf, uint16_t len, int rssi) {
     }
     if(ret == ParseErrors::PE_OK) {
         updateStats(device, rssi);
+    } else if(ret == ParseErrors::PE_BAD_CRC) {
+        m_deviceStats[device].numCrcFailures++;
     }
     //printf("\r\n");
 }
@@ -131,7 +133,7 @@ void PacketDecoder::dumpStats() {
             sumRssi += m_deviceStats[i].rssi[j];
         }
         float aveRssi = ((float) sumRssi) / ((float) numValues);
-        LOG_INFO("Device %s: Num %u, Ave %.2f, Min %d, Max %d", devName, m_deviceStats[i].numPackets, aveRssi, m_deviceStats[i].minRssi, m_deviceStats[i].maxRssi);
+        LOG_INFO("Device %s: Num %u, Ave %.2f, Min %d, Max %d, NumBadCRC %u", devName, m_deviceStats[i].numPackets, aveRssi, m_deviceStats[i].minRssi, m_deviceStats[i].maxRssi, m_deviceStats[i].numCrcFailures);
     }
 }
 
@@ -183,7 +185,7 @@ int PacketDecoder::decodeWH32B(uint8_t *buf, uint8_t len, int rssi) {
     float presF = ((float) pressure) / 10.0f;
 
     if(checksum != calc) {
-        LOG_WARNING("WH32B - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        LOG_TRACE("WH32B - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH32B - id 0x%02X, Temp: %.1f, Hum: %u, Pre: %.1f, rssi: %d", id, tempF, humidity, presF, rssi);
@@ -249,7 +251,7 @@ int PacketDecoder::decodeWH45(uint8_t *buf, uint8_t len, int rssi) {
     float pm10f = ((float) pm10) / 10.0f;
 
     if(checksum != calc) {
-        LOG_WARNING("WH45 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        LOG_TRACE("WH45 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH45 - id 0x%02X, Temp: %.1f, Hum: %u, PM2.5: %.1f, PM10.0: %.1f, CO2: %u ppm, extPow: %u, bat: 0x%02X, rssi: %d",
@@ -306,7 +308,7 @@ int PacketDecoder::decodeWH31E(uint8_t *buf, uint8_t len, int rssi) {
     float tempF = (((float) temperature) / 10.0f) - 40.0f;
 
     if(checksum != calc) {
-        LOG_WARNING("WH31E - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        LOG_TRACE("WH31E - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH31E - id 0x%02X, Temp: %.1f, Hum: %u, rssi: %d", id, tempF, humidity, rssi);
@@ -366,7 +368,7 @@ int PacketDecoder::decodeWH51(uint8_t *buf, uint8_t len, int rssi) {
     int calc = calcChecksum(buf, 13);
     float batF = ((float) batteryV) / 10.0f;
     if(checksum != calc) {
-        LOG_WARNING("WH51 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        LOG_TRACE("WH51 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH51 - id 0x%04X, Mois: %u %%, Bat: %.1f, rssi: %d", id, moisture, batF, rssi);
@@ -415,7 +417,7 @@ int PacketDecoder::decodeWN34(uint8_t *buf, uint8_t len, int rssi) {
     float batF = ((float) battery) * 0.02f;
 
     if(checksum != calc) {
-        LOG_WARNING("WN34 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        LOG_TRACE("WN34 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WN34 - id %u, Temp: %.1f, Bat: %.2f, rssi: %d", id, tempF, batF, rssi);
@@ -477,7 +479,7 @@ int PacketDecoder::decodeWH24(uint8_t *buf, uint8_t len, int rssi) {
     float rainfallMm = ((float) rainfall) * 0.3f;
     float lightLux = ((float) light) / 10.0f;
     if(checksum != calc) {
-        LOG_WARNING("WH24 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        LOG_TRACE("WH24 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH24 - id 0x%04X, Temp: %.1f, hum: %u, rainfail: %.2f, uv: %u, light %.1f lux, lowBat: %u, rssi: %d", id, tempF, humidity, rainfallMm, uv, lightLux, lowBattery, rssi);
@@ -532,7 +534,7 @@ int PacketDecoder::decodeWH0290(uint8_t *buf, uint8_t len, int rssi) {
     float pm25f = ((float) pm25) / 10.0f;
     float pm10f = ((float) pm10) / 10.0f;
     if(checksum != calc) {
-        LOG_WARNING("WH0290 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
+        LOG_TRACE("WH0290 - Invalid checksum - rx 0x%02X, calc 0x%02X", checksum, calc);
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH0290 - id 0x%02X, PM2.5: %.1f, PM10.0: %.1f, Bat: %u, rssi: %d", id, pm25f, pm10f, battery, rssi);
