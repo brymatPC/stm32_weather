@@ -1,12 +1,21 @@
-# STM32 S2915A1 Example Project
+# STM32 Weather Station Project
+This projects is intended to explore the following areas:
+* Use STM Sub-GHz radio to receive data from various weather sensors, from Ambient Weather and EcoWitt
+* Use of Ethernet enabled STM32 microcontroller
+* Use of YRShell for development and debugging
 
 # Parts / Tools
-* I-XNUCLEO-S2915A1
-* NUCLEO-F439ZI
-* VSCode
-* STM Cube for VSCode
-* STM CubeMx
-    * X-CUBE-SUBG2
+* STM Sub-GHz radio evaluation kit - I-XNUCLEO-S2915A1
+* STM32 Microcontroller development kit - NUCLEO-F439ZI
+* IDE - VSCode
+* ToolChain - STM Cube for VSCode
+* HW Bring-up - STM CubeMx
+    * Middleware - X-CUBE-SUBG2
+    * Middleware - LWiP
+
+# References
+* [YRShell](https://github.com/brymatpc/YRShell.git) - Simple command line shell
+* [RTL-433](https://github.com/merbanan/rtl_433) - Excellent resource for decoding a variety of wireless sensors
 
 # Hardware Modifications
 ## I-XNUCLEO-S2915A1
@@ -23,7 +32,6 @@
     * Populate SB122
 
 # GPIO Mapping
-
 * CN8 - S2915A1
     * SKY66420  CSD  - GPIO0 - A0  - PA3
     * SKY66420  CPS  - GPIO1 - A2  - PC3
@@ -40,7 +48,7 @@
     * M95640 NS    - D5  - PE11
 
 # Target Sensors
-* ` ["-d", ":00000001", "-M", "time:iso:utc:tz", "-M", "level", "-f", "915M", "-F", "json", "-F", "http", "-R", "142", "-R", "219", "-R", "113", "-R", "78", "-R", "221"]`
+* From RTL-433: ` ["-d", ":00000001", "-M", "time:iso:utc:tz", "-M", "level", "-f", "915M", "-F", "json", "-F", "http", "-R", "142", "-R", "219", "-R", "113", "-R", "78", "-R", "221"]`
 * Fine Offset Electronics/ECOWITT WH51, Soil Moisture Sensor
     * rtl_433 device 142
     * modulation FSK_PULSE_PCM
