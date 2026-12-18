@@ -5,6 +5,7 @@
 #include "MultiplexerQ.h"
 #include "Ethernet.h"
 #include "RealTimeClock.h"
+#include "UploadDataClient.h"
 
 #include <utility/BufferedSerial.h>
 
@@ -18,9 +19,17 @@ MultiplexerQ ethernetMux;
 Ethernet m_ethernet;
 PacketDecoder m_packetDecoder;
 S2LPInterface m_radio(m_packetDecoder);
+UploadDataClient m_uploadClient;
 
 CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_logQ;
 CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_ethLogQ;
+
+IntervalTimer m_uploadTimer;
+
+char m_jsonBuf[512];
+char m_hostIp[16];
+
+char m_route[] = "/system";
 
 int logChar(char c) {
     m_logQ.put(c);
@@ -28,6 +37,19 @@ int logChar(char c) {
     return c;
 }
 
+
+void updateJson() {
+    uint32_t id2 = HAL_GetUIDw2();
+    uint32_t id1 = HAL_GetUIDw1();
+    uint32_t id0 = HAL_GetUIDw0();
+    char mac[16];
+    snprintf(mac, 16, "%04X%04X%04X", id2, id1, id0);
+    char timeBuf[64];
+    getRtc(timeBuf, 64);
+
+    snprintf(m_jsonBuf, 512, "{\"ts\":\"%s\",\"mac\":\"%s\",\"up\":%u}", timeBuf, mac, HW_getMillis());
+
+}
 
 void initializeApp() {
     BSerial3.begin(115200);
@@ -46,10 +68,24 @@ void initializeApp() {
     m_packetDecoder.init();
     m_radio.init();
 
+    m_uploadTimer.setInterval(30000);
+
+    m_uploadClient.init();
+    m_uploadClient.setTargetIp("71.19.243.147");
+    m_uploadClient.setTargetPort(9100);
 }
 
 void updateApp() {
     Sliceable::sliceAll();
+
+    if(m_uploadTimer.hasIntervalElapsed()) {
+        m_uploadTimer.setInterval(300000);
+        bool connected = m_ethernet.isNetworkConnected();
+        m_ethernet.getHostIp(m_hostIp, 16);
+        m_uploadClient.updateConnectionStatus(connected, m_hostIp);
+        updateJson();
+        m_uploadClient.sendFile(m_route, m_jsonBuf, strlen(m_jsonBuf));
+    }
 }
 
 // This callback gets triggered if the LWIP SNTP stack is initialized 

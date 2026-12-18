@@ -160,6 +160,12 @@ void Ethernet::printIpAddress() {
         LOG_INFO("IP Address: %s", ip_str);
     }
 }
+void Ethernet::getHostIp(char *buf, uint16_t maxLen) {
+    if (!ip4_addr_isany_val(*netif_ip4_addr(&m_gnetif))) {
+        char *ip_str = ip4addr_ntoa(netif_ip4_addr(&m_gnetif));
+        snprintf(buf, maxLen, "%s", ip_str);
+    }
+}
 
 bool Ethernet::isNetworkConnected() {
     return netif_is_link_up(&m_gnetif);

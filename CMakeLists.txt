@@ -55,6 +55,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_SOURCE_DIR}/app/Ethernet.cpp
     ${CMAKE_SOURCE_DIR}/app/RealTimeClock.c
     ${CMAKE_SOURCE_DIR}/app/SimpleLogger.c
+    ${CMAKE_SOURCE_DIR}/app/UploadDataClient.cpp
 )
 
 # Add include paths

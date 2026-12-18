@@ -32,6 +32,16 @@ void printRtc(void) {
     printDateTime("RTC: ", &curTime);
 }
 
+void getRtc(char *buf, uint16_t maxLen) {
+    RTC_TimeTypeDef sTime = {0};
+    RTC_DateTypeDef sDate = {0};
+    struct tm curTime = {0};
+    HAL_RTC_GetTime(&hrtc, &sTime, RTC_FORMAT_BIN);
+    HAL_RTC_GetDate(&hrtc, &sDate, RTC_FORMAT_BIN);
+    rtcToTm(&sTime, &sDate, &curTime);
+    strftime(buf, maxLen, "%FT%H:%M:%SZ", &curTime);
+}
+
 void updateRtcTime(struct tm *newTime) {
     RTC_TimeTypeDef sTime = {0};
     RTC_DateTypeDef sDate = {0};

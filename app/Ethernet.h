@@ -52,6 +52,8 @@ public:
     void newConnection(struct tcp_pcb *newpcb, err_t err);
     void closeConnection();
     void receive(struct pbuf *p, err_t err);
+
+    void getHostIp(char *buf, uint16_t maxLen);
 };
 
 #endif

@@ -10,6 +10,7 @@ extern "C" {
 void updateRtcTimeSec(uint32_t sec);
 void updateRtcTime(struct tm *newTime);
 void printRtc(void);
+void getRtc(char *buf, uint16_t maxLen);
 
 #ifdef __cplusplus
 }
