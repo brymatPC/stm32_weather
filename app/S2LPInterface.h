@@ -13,6 +13,13 @@
 class S2LPInterface : public Sliceable {
 private:
     enum States {
+        S2LP_OFF,
+        S2LP_RESTART,
+        S2LP_RESTART_WAIT,
+        S2LP_READY_WAIT,
+        S2LP_GET_VERSION,
+        S2LP_CHECK_EEPROM,
+        S2LP_INIT_FREQ,
         S2LP_IDLE,
         S2LP_RUNNING,
         S2LP_CHECK_FIFO,
@@ -28,6 +35,8 @@ private:
     IntervalTimer m_fifoTimer;
     States m_state;
     PacketDecoder &m_packetDecoder;
+    uint32_t m_startupTime;
+    bool m_eepromPresent;
     int32_t m_oscillatorOffset;
 
     bool m_startRadioRequest;
@@ -39,7 +48,7 @@ private:
 
     static int calcRssi(uint8_t rssiReg);
 
-    uint8_t idEeprom();
+    bool idEeprom();
     void idRfBoard();
 
 public:

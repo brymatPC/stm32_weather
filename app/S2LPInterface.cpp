@@ -6,21 +6,12 @@
 #include "S2LP_PktBasic.h"
 #include "s2915a1.h"
 
-typedef enum
-{
-  S2LP_CUT_2_1 = 0x91,
-  S2LP_CUT_2_0 = 0x81,
-  S2LP_CUT_3_0 = 0xC1,
-} S2LPCutType;
-
-static S2LPCutType s_S2LPCut = S2LP_CUT_2_1;
-static int32_t s_RfModuleOffset=0;
-
 S2LPInterface::S2LPInterface(PacketDecoder &packetDecoder) :
     m_initialized(false),
     m_radioInitialized(false),
-    m_state(S2LP_IDLE),
+    m_state(S2LP_OFF),
     m_packetDecoder(packetDecoder),
+    m_eepromPresent(false),
     m_oscillatorOffset(0),
     m_startRadioRequest(false),
     m_stopRadioRequest(false)
@@ -33,14 +24,14 @@ S2LPInterface::~S2LPInterface() {
 
 }
 
-uint8_t S2LPInterface::idEeprom() {
+bool S2LPInterface::idEeprom() {
     uint32_t status;
-    uint8_t eeprom_status;
+    bool eepromPresent = false;
 
     status = S2915A1_EEPROM_IsReady(EEPROM_INSTANCE);
 
     if(status == 1) {
-        eeprom_status = 1;
+        eepromPresent = true;
     } else {
         // Reset SRWD register to see if the EEPROM is actually there
         BSP_EEPROM_WriteEnable(EEPROM_INSTANCE);
@@ -49,33 +40,14 @@ uint8_t S2LPInterface::idEeprom() {
         HAL_Delay(1);
         status = S2915A1_EEPROM_IsReady(EEPROM_INSTANCE);;
         if(status == 1) {
-            eeprom_status = 1;
-        } else {
-            eeprom_status = 0;
+            eepromPresent = true;
         }
     }
-    return eeprom_status;
+    return eepromPresent;
 }
 
 void S2LPInterface::idRfBoard() {
-    uint8_t tmp;
-
-    do {
-        /* Delay for state transition */
-        for(volatile uint8_t i=0; i!=0xFF; i++);
-
-        /* Reads the MC_STATUS register */
-        S2LP_ReadRegister(0x8E, 1, &tmp);
-        S2LPRefreshStatus();
-    } while(g_xStatus.MC_STATE!=MC_STATE_READY);
-
-    S2LP_ReadRegister(0xF1, 1, &tmp);
-
-    s_S2LPCut=(S2LPCutType)tmp;
-
-    /* EEPROM is not present */
-    if(!idEeprom()) {
-        S2915A1_RADIO_ExitShutdown();
+    if(!m_eepromPresent) {
         S2LPRadioSetXtalFrequency(XTAL_FREQUENCY);
         LOG_WARNING("S2915A1 EE is not present, using defaults");
     } else {
@@ -86,7 +58,6 @@ void S2LPInterface::idRfBoard() {
         S2915A1_EEPROM_ReadPage(EEPROM_INSTANCE, 0x0000, 32, tmpBuffer);
         if(tmpBuffer[0]==0 || tmpBuffer[0]==0xFF) {
             // EEPROM is blank, use defaults
-            S2915A1_RADIO_EnableTCXO();
             S2LPRadioSetXtalFrequency(XTAL_FREQUENCY);
             LOG_WARNING("S2915A1 EE is present but blank, using defaults");
             return;
@@ -103,7 +74,7 @@ void S2LPInterface::idRfBoard() {
             ((uint8_t*)&foffset)[i] = tmpBuffer[3-i];
         }
         m_oscillatorOffset = (int32_t)foffset;
-        LOG_INFO("S2915A1 EE: Cut: 0x%02X, Osc: 0x%02X, Offset: %d", s_S2LPCut,  m_oscillatorOffset);
+        LOG_INFO("S2915A1 EEprom Offset: %d", m_oscillatorOffset);
     }
 }
 
@@ -119,13 +90,6 @@ void S2LPInterface::init() {
     // Initialize EEPROM GPIO
     S2915A1_EEPROM_Init(EEPROM_INSTANCE);
 
-    // Restart Radio IC
-    S2915A1_RADIO_EnterShutdown();
-    HAL_Delay(10);
-    S2915A1_RADIO_ExitShutdown();
-
-    idRfBoard();
-
     // Set the range extender pins
     S2915A1_RADIO_RangeExtGpioInit();
 
@@ -139,6 +103,48 @@ void S2LPInterface::init() {
 void S2LPInterface::slice() {
     uint16_t status;
     switch(m_state) {
+    case States::S2LP_OFF:
+        if(m_initialized) {
+            m_state = S2LP_RESTART;
+        }
+        break;
+    case States::S2LP_RESTART:
+        S2915A1_RADIO_EnterShutdown();
+        m_timer.setInterval(25);
+        m_state = S2LP_RESTART_WAIT;
+        break;
+    case States::S2LP_RESTART_WAIT:
+        if(m_timer.hasIntervalElapsed()) {
+            m_timer.setInterval(2000);
+            S2915A1_RADIO_ExitShutdown();
+            m_startupTime = HAL_GetTick();
+            m_state = S2LP_READY_WAIT;
+        }
+        break;
+    case States::S2LP_READY_WAIT:
+        S2LPRefreshStatus();
+        if(g_xStatus.MC_STATE == MC_STATE_READY) {
+            LOG_INFO("Took %u ms for radio to be ready", (HAL_GetTick() - m_startupTime));
+            m_state = S2LP_GET_VERSION;
+        }
+        // TODO: Add timeout mechanism
+        break;
+    case States::S2LP_GET_VERSION:
+        {
+        uint8_t tmp;
+        S2LP_ReadRegister(0xF1, 1, &tmp);
+        LOG_INFO("S2LP Chip Version: 0x%02X", tmp);
+        m_state = S2LP_CHECK_EEPROM;
+        }
+        break;
+    case States::S2LP_CHECK_EEPROM:
+        m_eepromPresent = idEeprom();
+        m_state = S2LP_INIT_FREQ;
+        break;
+    case States::S2LP_INIT_FREQ:
+        idRfBoard();
+        m_state = S2LP_IDLE;
+        break;
     case States::S2LP_IDLE:
         if(m_startRadioRequest) {
             m_startRadioRequest = false;
@@ -206,7 +212,7 @@ void S2LPInterface::initRadio() {
     uint8_t cRegAddress;
     uint8_t cNbBytes;
 
-    xRadioInit.lFrequencyBase = 915000000 + s_RfModuleOffset;
+    xRadioInit.lFrequencyBase = 915000000 + m_oscillatorOffset;
     xRadioInit.xModulationSelect = MOD_2FSK;
     xRadioInit.lDatarate = 17200;
     xRadioInit.lFreqDev = 33500;
