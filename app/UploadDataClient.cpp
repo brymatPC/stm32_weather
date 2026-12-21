@@ -34,10 +34,12 @@ UploadDataClient::UploadDataClient() :
     m_ip(""),
     m_port(0),
     m_state(STATE_STARTUP),
+    m_internalDataIndex(0),
+    m_currentUpload(nullptr),
     m_pclient(nullptr),
     m_hostIp("")
 {
-
+    m_holdOffTimer.setInterval(2000);
 }
 
 UploadDataClient::~UploadDataClient() {
@@ -52,7 +54,7 @@ void UploadDataClient::setTargetPort(unsigned port) {
     m_port = port;
 }
 bool UploadDataClient::busy() {
-    return m_state != STATE_IDLE || m_sendRequest;
+    return m_state != STATE_IDLE;
 }
 void UploadDataClient::changeState( uint8_t newState) {
     LOG_TRACE("Change state from %u to %u", m_state, newState);
@@ -61,17 +63,8 @@ void UploadDataClient::changeState( uint8_t newState) {
 void UploadDataClient::sendHeader() {
     if(m_pclient) {
         snprintf(m_headerBuf, MAX_HEADER_BUF_SIZE, "POST %s HTTP/1.1\r\nHost: %s:%u\r\nContent-type: application/json\r\nContent-Length: %u\r\n\r\n",
-                m_routeToSend, m_hostIp, m_port, m_fileLength);
+                m_currentUpload->route, m_hostIp, m_port, m_currentUpload->len);
         tcp_write(m_pclient, m_headerBuf, strlen(m_headerBuf), TCP_WRITE_FLAG_COPY);
-    }
-}
-void UploadDataClient::sendFile(char *route, char *file, unsigned len) {
-    LOG_TRACE("Uploading data to: '%s', len: %u", route, len);
-    if(route != nullptr && file != nullptr && len > 0) {
-        m_routeToSend = route;
-        m_fileToSend = file;
-        m_fileLength = len;
-        m_sendRequest = true;
     }
 }
 int32_t UploadDataClient::socketConnect() {
@@ -105,9 +98,8 @@ void UploadDataClient::slice() {
             }
         break;
         case STATE_IDLE:
-            if(m_sendRequest) {
-                m_sendRequest = false;
-                m_startTime = HW_getMicros();
+            if(m_dataUploadQ.valueAvailable(1) && m_holdOffTimer.hasIntervalElapsed()) {
+                m_connectStartTime = HW_getMicros();
                 int32_t ret = socketConnect();
                 if(ret != 0) {
                     LOG_WARNING("Failed to start connect: error %d", ret);
@@ -120,10 +112,12 @@ void UploadDataClient::slice() {
         case STATE_CONNECTING:
         {
             if(m_connected) {
+                m_currentUpload = m_dataUploadQ.get();
                 changeState( STATE_CONNECTED);
             } else {
                 // Timeout occurred
                 if(HW_getMillis() > (m_connectTimer + 2000)) {
+                    m_holdOffTimer.setInterval(2000);
                     LOG_WARNING("Timeoud when connecting");
                     changeState( STATE_DISCONNECTING);
                 }
@@ -131,13 +125,26 @@ void UploadDataClient::slice() {
         }
         break;
         case STATE_CONNECTED:
+            m_startTime = HW_getMicros();
             sendHeader();
             changeState( STATE_SEND_FILE);
         break;
         case STATE_SEND_FILE:
-            tcp_write(m_pclient, m_fileToSend, m_fileLength, TCP_WRITE_FLAG_COPY);
+            tcp_write(m_pclient, m_currentUpload->json, m_currentUpload->len, TCP_WRITE_FLAG_COPY);
             tcp_write(m_pclient,  "\r\n", 2, TCP_WRITE_FLAG_COPY);
-            changeState( STATE_DISCONNECTING);
+            m_currentUpload->inUse =false;
+            {
+                uint32_t elapsed = HW_getMicros() - m_startTime;
+                LOG_INFO("Uploaded %lu bytes in %lu us", m_currentUpload->len, elapsed);
+                m_startTime = HW_getMicros();
+            }
+            if(m_dataUploadQ.valueAvailable(1)) {
+                m_currentUpload = m_dataUploadQ.get();
+                changeState(STATE_CONNECTED);
+            } else {
+                m_currentUpload = nullptr;
+                changeState(STATE_DISCONNECTING);
+            }
         break;
         case STATE_DISCONNECTING:
         {
@@ -148,8 +155,9 @@ void UploadDataClient::slice() {
             }
             m_pclient = nullptr;
             m_connected = false;
-            uint32_t elapsed = HW_getMicros() - m_startTime;
-            LOG_INFO("Uploaded %lu bytes in %lu us", m_fileLength, elapsed);
+            uint32_t elapsed = HW_getMicros() - m_connectStartTime;
+            LOG_INFO("Upload connection maintained for %lu us", elapsed);
+            m_holdOffTimer.setInterval(2000);
             changeState( STATE_IDLE);
         }
         break;
@@ -162,4 +170,22 @@ void UploadDataClient::updateConnectionStatus(bool connected, const char *hostIp
 err_t UploadDataClient::clientConnected(struct tcp_pcb *tpcb, err_t err) {
     m_connected = true;
     return ERR_OK;
+}
+dataUpload2_t* UploadDataClient::getUpload() {
+    if(m_internalData[m_internalDataIndex].inUse) {
+        return nullptr;
+    }
+    dataUpload2_t* ret = &m_internalData[m_internalDataIndex];
+    LOG_TRACE("Upload slot %u", m_internalDataIndex);
+    m_internalDataIndex++;
+    if(m_internalDataIndex >= MAX_UP_QUEUE) {
+        m_internalDataIndex = 0;
+    }
+    ret->inUse = true;
+    return ret;
+}
+void UploadDataClient::addUpload(dataUpload2_t* data) {
+    if(m_dataUploadQ.spaceAvailable(1)) {
+        m_dataUploadQ.put(data);
+    }
 }

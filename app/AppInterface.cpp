@@ -18,19 +18,19 @@
 YRShellSTM m_shell;
 MultiplexerQ serialMux;
 Ethernet m_ethernet;
-PacketDecoder m_packetDecoder;
-S2LPInterface m_radio(m_packetDecoder);
 UploadDataClient m_uploadClient;
 TcpListener m_tcpLogger(7000);
 TcpListener m_tcpYrShell(7001);
+
+PacketDecoder m_packetDecoder(m_uploadClient);
+S2LPInterface m_radio(m_packetDecoder);
 
 CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_logQ;
 CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_ethLogQ;
 
 IntervalTimer m_uploadTimer;
-IntervalTimer m_uploadTimer2;
 
-char m_jsonBuf[512];
+//char* m_pjsonBuf[512];
 char m_hostIp[16];
 
 char m_route[] = "/system";
@@ -42,7 +42,7 @@ int logChar(char c) {
 }
 
 
-void updateJson() {
+void updateJson(dataUpload2_t* upload) {
     uint32_t id2 = HAL_GetUIDw2();
     uint32_t id1 = HAL_GetUIDw1();
     uint32_t id0 = HAL_GetUIDw0();
@@ -51,8 +51,9 @@ void updateJson() {
     char timeBuf[64];
     getRtc(timeBuf, 64);
 
-    snprintf(m_jsonBuf, 512, "{\"ts\":\"%s\",\"mac\":\"%s\",\"up\":%u}", timeBuf, mac, HW_getMillis());
-
+    snprintf((char*)upload->json, MAX_UP_JSON_LEN, "{\"ts\":\"%s\",\"mac\":\"%s\",\"up\":%u}", timeBuf, mac, HW_getMillis());
+    upload->len = strlen((char*)upload->json);
+    strncpy((char*)upload->route, m_route, MAX_UP_ROUTE_LEN);
 }
 
 void initializeApp() {
@@ -77,8 +78,6 @@ void initializeApp() {
     m_uploadClient.setTargetIp("71.19.243.147");
     m_uploadClient.setTargetPort(9100);
 
-    m_uploadTimer2.setInterval(5000);
-
     LOG_INFO("App Initialized");
 }
 
@@ -90,29 +89,13 @@ void updateApp() {
         bool connected = m_ethernet.isNetworkConnected();
         m_ethernet.getHostIp(m_hostIp, 16);
         m_uploadClient.updateConnectionStatus(connected, m_hostIp);
-        updateJson();
-        m_uploadClient.sendFile(m_route, m_jsonBuf, strlen(m_jsonBuf));
-    }
-
-    if(m_uploadTimer2.isNextInterval()) {
-        if(!m_uploadClient.busy()) {
-            bool connected = m_ethernet.isNetworkConnected();
-            m_ethernet.getHostIp(m_hostIp, 16);
-            m_uploadClient.updateConnectionStatus(connected, m_hostIp);
-            dataUpload_t data;
-            if(m_packetDecoder.getUpload(data)) {
-                uint16_t len = 0;
-                char *route = m_packetDecoder.deviceRoute(data.device);
-                char *json = m_packetDecoder.deviceJson(data.jsonIndex);
-                len = strlen(json);
-                if(route && json && len > 0) {
-                    m_uploadClient.sendFile(route, json, len);
-                } else {
-                    LOG_WARNING("Device %u is ready, but invalid data", data.device);
-                }
-            }
+        dataUpload2_t* upload = m_uploadClient.getUpload();
+        if(upload) {
+            updateJson(upload);
+            m_uploadClient.addUpload(upload);
+            //m_uploadClient.sendFile(m_route, m_jsonBuf, strlen(m_jsonBuf));
         } else {
-            LOG_INFO("Upload client is busy");
+            LOG_INFO("Upload client had no free slots");
         }
     }
 }

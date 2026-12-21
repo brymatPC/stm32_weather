@@ -4,8 +4,8 @@
 
 #include <stdio.h>
 
-PacketDecoder::PacketDecoder() :
-    m_jsonIndex(0),
+PacketDecoder::PacketDecoder(UploadDataClient& uploadClient) :
+    m_uploadClient(uploadClient),
     m_initialized(false)
 {
     m_timer.setInterval(2000);
@@ -137,17 +137,6 @@ void PacketDecoder::dumpStats() {
     }
 }
 
-void PacketDecoder::addDataUpload(Devices device) {
-    if(m_dataUploadQ.spaceAvailable(1)) {
-        dataUpload_t data ={device, m_jsonIndex};
-        m_dataUploadQ.put(data);
-        m_jsonIndex++;
-        if(m_jsonIndex >= ISM_NUM_DATA) {
-            m_jsonIndex = 0;
-        }
-    }
-}
-
 // WH32B - Temperature, Humidity and Pressure Sensor
 // Format: MI IT TT HH PP PP CC XX
 // - M: 4 bit Model code, 0xd: old model, 0xe: new model.
@@ -189,17 +178,19 @@ int PacketDecoder::decodeWH32B(uint8_t *buf, uint8_t len, int rssi) {
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH32B - id 0x%02X, Temp: %.1f, Hum: %u, Pre: %.1f, rssi: %d", id, tempF, humidity, presF, rssi);
-
-        if(m_dataUploadQ.spaceAvailable(1)) {
+        dataUpload2_t* upload = m_uploadClient.getUpload();
+        if(upload) {
             getRtc(m_timestamp, 64);
             float batF = 1.5f;
             if(lowBattery) {
                 batF = 1.2f;
             }
             // {"time" : "2026-02-15T15:41:15Z", "id":82, "bat" : 1, "temp" : 22.5, "hum" : 47, "pres" : 1009.500, "rssi" : -23.0}
-            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"pres\":%.1f,\"rssi\":%.1f}",
+            snprintf((char*)upload->json, ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"pres\":%.1f,\"rssi\":%.1f}",
                 m_timestamp, id, batF, tempF, (float) humidity, presF, (float) rssi);
-            addDataUpload(WH32B);
+            upload->len = strlen((char*)upload->json);
+            strncpy((char*)upload->route, m_deviceRoutes[WH32B], MAX_UP_ROUTE_LEN);
+            m_uploadClient.addUpload(upload);
         }
     }
     return ret;
@@ -256,7 +247,8 @@ int PacketDecoder::decodeWH45(uint8_t *buf, uint8_t len, int rssi) {
     } else {
         LOG_INFO("WH45 - id 0x%02X, Temp: %.1f, Hum: %u, PM2.5: %.1f, PM10.0: %.1f, CO2: %u ppm, extPow: %u, bat: 0x%02X, rssi: %d",
                     id, tempF, humidity, pm25f, pm10f, co2, (battery == 0x06), battery, rssi);
-        if(m_dataUploadQ.spaceAvailable(1)) {
+        dataUpload2_t* upload = m_uploadClient.getUpload();
+        if(upload) {
             getRtc(m_timestamp, 64);
             float batF = 1.5f;
             if(battery != 0x06) {
@@ -271,9 +263,11 @@ int PacketDecoder::decodeWH45(uint8_t *buf, uint8_t len, int rssi) {
                 }
             }
             // {"time" : "2026-02-15T15:42:10Z", "id" : 17561, "bat" : 1.5, "temp" : 21.000, "hum" : 54, "pm25" : 1.7, "pm10" : 2.5, "co2" : 633.0, "extPow" : 1, "rssi" : -25.2}
-            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"pm25\":%.1f,\"pm10\":%.1f,\"co2\":%.1f,\"extPow\":%u,\"rssi\":%.1f}",
+            snprintf((char*)upload->json, ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"pm25\":%.1f,\"pm10\":%.1f,\"co2\":%.1f,\"extPow\":%u,\"rssi\":%.1f}",
                 m_timestamp, id, batF, tempF, (float) humidity, pm25f, pm10f, (float) co2, (battery == 0x06), (float) rssi);
-            addDataUpload(WH45);
+            upload->len = strlen((char*)upload->json);
+            strncpy((char*)upload->route, m_deviceRoutes[WH45], MAX_UP_ROUTE_LEN);
+            m_uploadClient.addUpload(upload);
         }
     }
     return ret;
@@ -312,16 +306,19 @@ int PacketDecoder::decodeWH31E(uint8_t *buf, uint8_t len, int rssi) {
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH31E - id 0x%02X, Temp: %.1f, Hum: %u, rssi: %d", id, tempF, humidity, rssi);
-        if(m_dataUploadQ.spaceAvailable(1)) {
+        dataUpload2_t* upload = m_uploadClient.getUpload();
+        if(upload) {
             getRtc(m_timestamp, 64);
             float batF = 1.5f;
             if(lowBattery) {
                 batF = 1.2f;
             }
             // {"time" : "2026-02-16T11:28:54Z", "id" : 186, "bat" : 1.5, "temp" : 9.100, "hum" : 87, "rssi" : -23.1}
-            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"rssi\":%.1f}",
+            snprintf((char*)upload->json, ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"rssi\":%.1f}",
                 m_timestamp, id, batF, tempF, (float) humidity, (float) rssi);
-            addDataUpload(WH31E);
+            upload->len = strlen((char*)upload->json);
+            strncpy((char*)upload->route, m_deviceRoutes[WH31E], MAX_UP_ROUTE_LEN);
+            m_uploadClient.addUpload(upload);
         }
     }
     return ret;
@@ -372,12 +369,15 @@ int PacketDecoder::decodeWH51(uint8_t *buf, uint8_t len, int rssi) {
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH51 - id 0x%04X, Mois: %u %%, Bat: %.1f, rssi: %d", id, moisture, batF, rssi);
-        if(m_dataUploadQ.spaceAvailable(1)) {
+        dataUpload2_t* upload = m_uploadClient.getUpload();
+        if(upload) {
             getRtc(m_timestamp, 64);
             // {"time" : "2026-02-16T11:16:03Z", "id" : c0d9c7, "bat" : 0.667, "mois" : 29, "rssi" : -25.2}
-            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"mois\":%u,\"rssi\":%.1f}",
+            snprintf((char*)upload->json, ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"mois\":%u,\"rssi\":%.1f}",
                 m_timestamp, id, batF, moisture, (float) rssi);
-            addDataUpload(WH51);
+            upload->len = strlen((char*)upload->json);
+            strncpy((char*)upload->route, m_deviceRoutes[WH51], MAX_UP_ROUTE_LEN);
+            m_uploadClient.addUpload(upload);
         }
     }
     return ret;
@@ -421,12 +421,15 @@ int PacketDecoder::decodeWN34(uint8_t *buf, uint8_t len, int rssi) {
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WN34 - id %u, Temp: %.1f, Bat: %.2f, rssi: %d", id, tempF, batF, rssi);
-        if(m_dataUploadQ.spaceAvailable(1)) {
+        dataUpload2_t* upload = m_uploadClient.getUpload();
+        if(upload) {
             getRtc(m_timestamp, 64);
             // {"time":"2026-09-30T17:21:19Z","id":48350,"bat":1.0,"temp":19.8,"rssi":-12.1}
-            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"rssi\":%.1f}",
+            snprintf((char*)upload->json, ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"rssi\":%.1f}",
                 m_timestamp, id, batF, tempF, (float) rssi);
-            addDataUpload(WN34);
+            upload->len = strlen((char*)upload->json);
+            strncpy((char*)upload->route, m_deviceRoutes[WN34], MAX_UP_ROUTE_LEN);
+            m_uploadClient.addUpload(upload);
         }
     }
     return ret;
@@ -484,16 +487,19 @@ int PacketDecoder::decodeWH24(uint8_t *buf, uint8_t len, int rssi) {
     } else {
         LOG_INFO("WH24 - id 0x%04X, Temp: %.1f, hum: %u, rainfail: %.2f, uv: %u, light %.1f lux, lowBat: %u, rssi: %d", id, tempF, humidity, rainfallMm, uv, lightLux, lowBattery, rssi);
 
-        if(m_dataUploadQ.spaceAvailable(1)) {
+        dataUpload2_t* upload = m_uploadClient.getUpload();
+        if(upload) {
             getRtc(m_timestamp, 64);
             float batF = 1.5f;
             if(lowBattery) {
                 batF = 1.2f;
             }
             // {"time" : "2026-02-15T15:44:04Z", "id" : 64, "bat" : 1, "temp" : 5.5, "hum" : 81, "wind_dir_deg" : 159, "wind_avg_m_s" : 0.420, "wind_max_m_s" : 1.120, "rain_mm" : 459.3, "light_lux" : 9889.000, "rssi" : -30.1}
-            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"wind_dir_deg\":%.1f,\"wind_avg_m_s\":%.1f,\"wind_max_m_s\":%.1f,\"rain_mm\":%.1f,\"light_lux\":%.1f,\"rssi\":%.1f}",
+            snprintf((char*)upload->json, ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"temp\":%.1f,\"hum\":%.1f,\"wind_dir_deg\":%.1f,\"wind_avg_m_s\":%.1f,\"wind_max_m_s\":%.1f,\"rain_mm\":%.1f,\"light_lux\":%.1f,\"rssi\":%.1f}",
                 m_timestamp, id, batF, tempF, (float) humidity, 0.0f, 0.0f, 0.0f, rainfallMm, lightLux, (float) rssi);
-            addDataUpload(WH24);
+            upload->len = strlen((char*)upload->json);
+            strncpy((char*)upload->route, m_deviceRoutes[WH24], MAX_UP_ROUTE_LEN);
+            m_uploadClient.addUpload(upload);
         }
     }
     return ret;
@@ -538,7 +544,8 @@ int PacketDecoder::decodeWH0290(uint8_t *buf, uint8_t len, int rssi) {
         ret = ParseErrors::PE_BAD_CRC;
     } else {
         LOG_INFO("WH0290 - id 0x%02X, PM2.5: %.1f, PM10.0: %.1f, Bat: %u, rssi: %d", id, pm25f, pm10f, battery, rssi);
-        if(m_dataUploadQ.spaceAvailable(1)) {
+        dataUpload2_t* upload = m_uploadClient.getUpload();
+        if(upload) {
             getRtc(m_timestamp, 64);
             float batF = 1.5f;
             switch(battery) {
@@ -551,27 +558,12 @@ int PacketDecoder::decodeWH0290(uint8_t *buf, uint8_t len, int rssi) {
                 default: batF=1.5f; break;
             }
             // {"time" : "2026-02-15T15:43:54Z", "id" : 202, "bat" : 1.0, "pm25" : 1, "pm10" : 1, "rssi" : -27.2}
-            snprintf(m_deviceJson[m_jsonIndex], ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"pm25\":%.1f,\"pm10\":%.1f,\"rssi\":%.1f}",
+            snprintf((char*)upload->json, ISM_MAX_JSON_LEN, "{\"time\":\"%s\",\"id\":%u,\"bat\":%.1f,\"pm25\":%.1f,\"pm10\":%.1f,\"rssi\":%.1f}",
                 m_timestamp, id, batF, pm25f, pm10f, (float) rssi);
-            addDataUpload(WH0290);
+            upload->len = strlen((char*)upload->json);
+            strncpy((char*)upload->route, m_deviceRoutes[WH0290], MAX_UP_ROUTE_LEN);
+            m_uploadClient.addUpload(upload);
         }
     }
     return ret;
-}
-
-char *PacketDecoder::deviceJson(uint8_t index) {
-    if(index >= ISM_NUM_DATA) return nullptr;
-    return m_deviceJson[index];
-
-}
-char *PacketDecoder::deviceRoute(uint8_t device) {
-    if(device >= NUM_DEVICES) return nullptr;
-    return m_deviceRoutes[device];
-}
-bool PacketDecoder::getUpload(dataUpload_t &data) {
-    if(m_dataUploadQ.valueAvailable(1)) {
-        data = m_dataUploadQ.get();
-        return true;
-    }
-    return false;
 }

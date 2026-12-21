@@ -5,9 +5,22 @@
 
 // External components
 #include <Sliceable.h>
+#include <CircularQ.h>
+#include <IntervalTimer.h>
 
 #define MAX_HEADER_BUF_SIZE 128
 #define UDC_IP_LEN 16
+
+#define MAX_UP_QUEUE    (8)
+#define MAX_UP_JSON_LEN (256)
+#define MAX_UP_ROUTE_LEN (64)
+
+typedef struct {
+    uint8_t route[MAX_UP_ROUTE_LEN];
+    uint8_t json[MAX_UP_JSON_LEN];
+    uint32_t len;
+    bool inUse;
+} dataUpload2_t;
 
 class UploadDataClient : public Sliceable {
 private:
@@ -16,13 +29,16 @@ private:
     char m_ip[UDC_IP_LEN];
     uint32_t m_port;
     uint8_t m_state;
-    bool m_sendRequest;
     uint32_t m_connectTimer;
     uint32_t m_startTime;
+    uint32_t m_connectStartTime;
     char m_headerBuf[MAX_HEADER_BUF_SIZE];
-    char *m_routeToSend;
-    char *m_fileToSend;
-    unsigned m_fileLength;
+
+    dataUpload2_t m_internalData[MAX_UP_QUEUE];
+    uint8_t m_internalDataIndex;
+    CircularQ<dataUpload2_t*, MAX_UP_QUEUE> m_dataUploadQ;
+    dataUpload2_t* m_currentUpload;
+    IntervalTimer m_holdOffTimer;
 
     struct tcp_pcb *m_pclient = nullptr;
 
@@ -40,6 +56,8 @@ public:
     void setTargetIp(const char *ip);
     void setTargetPort(unsigned port);
     void sendFile(char *route, char *file, unsigned len);
+    dataUpload2_t* getUpload();
+    void addUpload(dataUpload2_t* data);
     bool busy();
     void updateConnectionStatus(bool connected, const char *hostIp);
     err_t clientConnected(struct tcp_pcb *tpcb, err_t err);

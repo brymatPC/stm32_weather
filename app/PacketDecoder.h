@@ -1,6 +1,8 @@
 #ifndef PACKET_DECODER_H_
 #define PACKET_DECODER_H_
 
+#include "UploadDataClient.h"
+
 // STM / C Libraries
 
 
@@ -50,11 +52,9 @@ private:
         PE_UNKNOWN_DEVICE = 3,
     };
 
+    UploadDataClient& m_uploadClient;
     deviceStats_t m_deviceStats[NUM_DEVICES];
-    char m_deviceJson[ISM_NUM_DATA][ISM_MAX_JSON_LEN];
     char m_deviceRoutes[NUM_DEVICES][ISM_MAX_ROUTE_LEN];
-    uint8_t m_jsonIndex;
-    CircularQ<dataUpload_t, 8> m_dataUploadQ;
 
     char m_timestamp[64];
 
@@ -71,13 +71,12 @@ private:
     static void getDeviceName(char *buf, Devices device);
 
     void updateStats(Devices device, int rssi);
-    void addDataUpload(Devices device);
 
 protected:
     bool m_initialized;
     IntervalTimer m_timer;
 public:
-    PacketDecoder();
+    PacketDecoder(UploadDataClient& uploadClient);
     virtual ~PacketDecoder();
     virtual const char* sliceName( void) { return "PacketDecoder"; }
     virtual void init();
@@ -85,12 +84,6 @@ public:
 
     void parse(uint8_t *buf, uint16_t len, int rssi);
     void dumpStats();
-
-    char *deviceJson(uint8_t index);
-    char *deviceRoute(uint8_t device);
-
-    bool getUpload(dataUpload_t &data);
-
 };
 
 #endif //PACKET_DECODER_H_
