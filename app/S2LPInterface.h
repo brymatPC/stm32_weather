@@ -28,6 +28,7 @@ private:
     IntervalTimer m_fifoTimer;
     States m_state;
     PacketDecoder &m_packetDecoder;
+    int32_t m_oscillatorOffset;
 
     bool m_startRadioRequest;
     bool m_stopRadioRequest;
@@ -37,6 +38,9 @@ private:
     uint8_t m_rawRssi;
 
     static int calcRssi(uint8_t rssiReg);
+
+    uint8_t idEeprom();
+    void idRfBoard();
 
 public:
     S2LPInterface(PacketDecoder &packetDecoder);

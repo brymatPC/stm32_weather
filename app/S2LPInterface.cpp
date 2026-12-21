@@ -2,15 +2,26 @@
 #include "SimpleLogger.h"
 
 #include "s2lp.h"
+#include "S2LP_General.h"
 #include "S2LP_PktBasic.h"
 #include "s2915a1.h"
-#include "s2lp_management.h"
+
+typedef enum
+{
+  S2LP_CUT_2_1 = 0x91,
+  S2LP_CUT_2_0 = 0x81,
+  S2LP_CUT_3_0 = 0xC1,
+} S2LPCutType;
+
+static S2LPCutType s_S2LPCut = S2LP_CUT_2_1;
+static int32_t s_RfModuleOffset=0;
 
 S2LPInterface::S2LPInterface(PacketDecoder &packetDecoder) :
     m_initialized(false),
     m_radioInitialized(false),
     m_state(S2LP_IDLE),
     m_packetDecoder(packetDecoder),
+    m_oscillatorOffset(0),
     m_startRadioRequest(false),
     m_stopRadioRequest(false)
 {
@@ -22,8 +33,81 @@ S2LPInterface::~S2LPInterface() {
 
 }
 
-void S2LPInterface::init() {
+uint8_t S2LPInterface::idEeprom() {
+    uint32_t status;
+    uint8_t eeprom_status;
 
+    status = S2915A1_EEPROM_IsReady(EEPROM_INSTANCE);
+
+    if(status == 1) {
+        eeprom_status = 1;
+    } else {
+        // Reset SRWD register to see if the EEPROM is actually there
+        BSP_EEPROM_WriteEnable(EEPROM_INSTANCE);
+        HAL_Delay(1);
+        BSP_EEPROM_SetSrwd(EEPROM_INSTANCE);
+        HAL_Delay(1);
+        status = S2915A1_EEPROM_IsReady(EEPROM_INSTANCE);;
+        if(status == 1) {
+            eeprom_status = 1;
+        } else {
+            eeprom_status = 0;
+        }
+    }
+    return eeprom_status;
+}
+
+void S2LPInterface::idRfBoard() {
+    uint8_t tmp;
+
+    do {
+        /* Delay for state transition */
+        for(volatile uint8_t i=0; i!=0xFF; i++);
+
+        /* Reads the MC_STATUS register */
+        S2LP_ReadRegister(0x8E, 1, &tmp);
+        S2LPRefreshStatus();
+    } while(g_xStatus.MC_STATE!=MC_STATE_READY);
+
+    S2LP_ReadRegister(0xF1, 1, &tmp);
+
+    s_S2LPCut=(S2LPCutType)tmp;
+
+    /* EEPROM is not present */
+    if(!idEeprom()) {
+        S2915A1_RADIO_ExitShutdown();
+        S2LPRadioSetXtalFrequency(XTAL_FREQUENCY);
+        LOG_WARNING("S2915A1 EE is not present, using defaults");
+    } else {
+        //read the memory and set the variable
+        uint8_t tmpBuffer[32];
+        float foffset=0;
+
+        S2915A1_EEPROM_ReadPage(EEPROM_INSTANCE, 0x0000, 32, tmpBuffer);
+        if(tmpBuffer[0]==0 || tmpBuffer[0]==0xFF) {
+            // EEPROM is blank, use defaults
+            S2915A1_RADIO_EnableTCXO();
+            S2LPRadioSetXtalFrequency(XTAL_FREQUENCY);
+            LOG_WARNING("S2915A1 EE is present but blank, using defaults");
+            return;
+        }
+        // Oscillator field is not used (tmpBuffer[1]), use default value
+        S2LPRadioSetXtalFrequency(XTAL_FREQUENCY);
+        // TCXO field is not used (tmpBuffer[31])
+        // RF Module Band is not used (tmpBuffer[3])
+        // Range Ext Type is not used (tmpBuffer[5])
+
+        // Load crystal offset register
+        S2915A1_EEPROM_ReadPage(EEPROM_INSTANCE, 0x0021, 4, tmpBuffer);
+        for(uint8_t i=0; i < 4; i++) {
+            ((uint8_t*)&foffset)[i] = tmpBuffer[3-i];
+        }
+        m_oscillatorOffset = (int32_t)foffset;
+        LOG_INFO("S2915A1 EE: Cut: 0x%02X, Osc: 0x%02X, Offset: %d", s_S2LPCut,  m_oscillatorOffset);
+    }
+}
+
+void S2LPInterface::init() {
     // Register peripherals and GPIO
     S2915A1_RADIO_Init();
 
@@ -40,10 +124,10 @@ void S2LPInterface::init() {
     HAL_Delay(10);
     S2915A1_RADIO_ExitShutdown();
 
-    S2LP_ManagementIdentificationRFBoard();
+    idRfBoard();
 
-    // if needed this will set the range extender pins
-    S2LP_ManagementRangeExtInit();
+    // Set the range extender pins
+    S2915A1_RADIO_RangeExtGpioInit();
 
     // uC IRQ enable
     //S2915A1_RADIO_IoIrqEnable(GpioIrq);
@@ -122,7 +206,7 @@ void S2LPInterface::initRadio() {
     uint8_t cRegAddress;
     uint8_t cNbBytes;
 
-    xRadioInit.lFrequencyBase = 915000000 + S2LP_ManagementGetOffset();
+    xRadioInit.lFrequencyBase = 915000000 + s_RfModuleOffset;
     xRadioInit.xModulationSelect = MOD_2FSK;
     xRadioInit.lDatarate = 17200;
     xRadioInit.lFreqDev = 33500;
@@ -210,8 +294,7 @@ void S2LPInterface::start() {
     HAL_Delay(10);
 
     // Enable LNA RX mode
-    S2LP_ManagementSetRangeExtender(RangeExtType::RANGE_EXT_SKYWORKS_SKY66420);
-    S2LP_ConfigRangeExt(FEM_RX);
+    S2915A1_RADIO_RangeExtOperate(FEM_RX);
 
     S2LPPacketHandlerSetRxMode((DirectRx) 0x00);
     LOG_INFO("S2LPDirectRfSetRxMode");
@@ -252,6 +335,4 @@ void S2LPInterface::dumpEeprom() {
 
     S2915A1_EEPROM_ReadPage(EEPROM_INSTANCE, 0x0021, 4, tmpBuffer);
     LOG_INFO("S2LP EEPROM 0x0021 (0-3)  : 0x%02X%02X%02X%02X", tmpBuffer[0], tmpBuffer[1], tmpBuffer[2], tmpBuffer[3]);
-
-    LOG_INFO("S2LP Frequency Offset is %d", S2LP_ManagementGetOffset());
 }
