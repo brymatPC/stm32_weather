@@ -8,6 +8,11 @@ extern "C" {
 #include "S2LP_PktBasic.h"
 #include "s2915a1.h"
 
+// EEPROM has 256 pages
+#define S2915A1_EE_CONFIG_GEN_PAGE (0x00)
+#define S2915A1_EE_CONFIG_OFF_PAGE (0x21)
+
+
 S2LPInterface::S2LPInterface(PacketDecoder &packetDecoder) :
     m_initialized(false),
     m_radioInitialized(false),
@@ -15,6 +20,7 @@ S2LPInterface::S2LPInterface(PacketDecoder &packetDecoder) :
     m_packetDecoder(packetDecoder),
     m_eepromPresent(false),
     m_oscillatorOffset(0),
+    m_rssiThreshold(s_DEFAULT_RSSI_THRESH),
     m_startRadioRequest(false),
     m_stopRadioRequest(false)
 {
@@ -26,7 +32,7 @@ S2LPInterface::~S2LPInterface() {
 
 }
 
-bool S2LPInterface::idEeprom() {
+bool S2LPInterface::checkRadioEeprom() {
     uint32_t status;
     bool eepromPresent = false;
 
@@ -48,7 +54,7 @@ bool S2LPInterface::idEeprom() {
     return eepromPresent;
 }
 
-void S2LPInterface::idRfBoard() {
+void S2LPInterface::initRadioOscillator() {
     if(!m_eepromPresent) {
         S2LPRadioSetXtalFrequency(XTAL_FREQUENCY);
         LOG_WARNING("S2915A1 EE is not present, using defaults");
@@ -57,7 +63,8 @@ void S2LPInterface::idRfBoard() {
         uint8_t tmpBuffer[32];
         float foffset=0;
 
-        S2915A1_EEPROM_ReadPage(EEPROM_INSTANCE, 0x0000, 32, tmpBuffer);
+        // This is here for legacy reasons, X-CUBE-SUBG2 loads config parameters from this page
+        S2915A1_EEPROM_ReadPage(EEPROM_INSTANCE, S2915A1_EE_CONFIG_GEN_PAGE, 32, tmpBuffer);
         if(tmpBuffer[0]==0 || tmpBuffer[0]==0xFF) {
             // EEPROM is blank, use defaults
             S2LPRadioSetXtalFrequency(XTAL_FREQUENCY);
@@ -71,13 +78,20 @@ void S2LPInterface::idRfBoard() {
         // Range Ext Type is not used (tmpBuffer[5])
 
         // Load crystal offset register
-        S2915A1_EEPROM_ReadPage(EEPROM_INSTANCE, 0x0021, 4, tmpBuffer);
+        S2915A1_EEPROM_ReadPage(EEPROM_INSTANCE, S2915A1_EE_CONFIG_OFF_PAGE, 4, tmpBuffer);
         for(uint8_t i=0; i < 4; i++) {
             ((uint8_t*)&foffset)[i] = tmpBuffer[3-i];
         }
         m_oscillatorOffset = (int32_t)foffset;
         LOG_INFO("S2915A1 EEprom Offset: %d", m_oscillatorOffset);
     }
+}
+
+void S2LPInterface::logRadioVersion() {
+    uint8_t radioPN = S2LPGeneralGetDevicePN();
+    uint8_t radioVer = S2LPGeneralGetVersion();
+
+    LOG_INFO("S2LP Radio PN: 0x%02X, Ver 0x%02X", radioPN, radioVer);
 }
 
 void S2LPInterface::init() {
@@ -103,7 +117,6 @@ void S2LPInterface::init() {
 }
 
 void S2LPInterface::slice() {
-    uint16_t status;
     switch(m_state) {
     case States::S2LP_OFF:
         if(m_initialized) {
@@ -132,19 +145,15 @@ void S2LPInterface::slice() {
         // TODO: Add timeout mechanism
         break;
     case States::S2LP_GET_VERSION:
-        {
-        uint8_t tmp;
-        S2LP_ReadRegister(0xF1, 1, &tmp);
-        LOG_INFO("S2LP Chip Version: 0x%02X", tmp);
+        logRadioVersion();
         m_state = S2LP_CHECK_EEPROM;
-        }
         break;
     case States::S2LP_CHECK_EEPROM:
-        m_eepromPresent = idEeprom();
+        m_eepromPresent = checkRadioEeprom();
         m_state = S2LP_INIT_FREQ;
         break;
     case States::S2LP_INIT_FREQ:
-        idRfBoard();
+        initRadioOscillator();
         m_state = S2LP_IDLE;
         break;
     case States::S2LP_IDLE:
@@ -163,17 +172,15 @@ void S2LPInterface::slice() {
         } else if(m_stopRadioRequest) {
             m_stopRadioRequest = false;
             LOG_INFO("Stopping radio");
-            S2LP_SendCommand(0x67);
+            S2LPCmdStrobeCommand(S2LPCmd::CMD_SABORT);
             S2915A1_LED_Off(S2915A1_LED);
             m_state = States::S2LP_IDLE;
         }
         break;
     case States::S2LP_CHECK_FIFO:
-        status = S2LP_ReadRegister(0x90, 1, &m_numFifoBytes);
+        m_numFifoBytes = S2LPFifoReadNumberBytesRxFifo();
         if(m_numFifoBytes == 0) {
-            if((status & 0x0060) == 0) {
-                LOG_INFO("Fifo Empty, status: 0x%04X", status);
-            }
+            LOG_TRACE("Fifo Empty, status: 0x%04X", status);
             m_state = States::S2LP_RUNNING;
         } else {
             if(m_numFifoBytes > MAX_FIFO_BYTES) {
@@ -187,16 +194,16 @@ void S2LPInterface::slice() {
         m_state = States::S2LP_READ_RSSI;
         break;
     case States::S2LP_READ_RSSI:
-        status = S2LP_ReadRegister(0xA2, 1, &m_rawRssi);
+        m_rssi = S2LPRadioGetRssidBm();
         m_state = States::S2LP_PARSE;
         break;
     case States::S2LP_PARSE:
-        m_packetDecoder.parse(m_fifoBuf, m_numFifoBytes, calcRssi(m_rawRssi));
+        m_packetDecoder.parse(m_fifoBuf, m_numFifoBytes, m_rssi);
         m_state = States::S2LP_COMPLETE;
         break;
     case States::S2LP_COMPLETE:
         // Restart reception
-        S2LP_SendCommand(0x61);
+        S2LPCmdStrobeCommand(S2LPCmd::CMD_RX);
         m_state = States::S2LP_RUNNING;
         break;
     }
@@ -210,45 +217,21 @@ void S2LPInterface::initRadio() {
     }
     SRadioInit xRadioInit;
     uint8_t err;
-    uint8_t buffer[255];
-    uint8_t cRegAddress;
-    uint8_t cNbBytes;
 
-    xRadioInit.lFrequencyBase = 915000000 + m_oscillatorOffset;
+    xRadioInit.lFrequencyBase = s_FREQ_BASE + m_oscillatorOffset;
     xRadioInit.xModulationSelect = MOD_2FSK;
-    xRadioInit.lDatarate = 17200;
-    xRadioInit.lFreqDev = 33500;
-    xRadioInit.lBandwidth = 250000;
+    xRadioInit.lDatarate = s_DATA_RATE;
+    xRadioInit.lFreqDev = s_FREQ_DEV;
+    xRadioInit.lBandwidth = s_BANDWIDTH;
 
     err = S2LPRadioInit(&xRadioInit);
-    LOG_INFO("S2LPRadioInit - freq: %u, ret %u", xRadioInit.lFrequencyBase, err);
+    LOG_INFO("Initialized radio base freq to %u Hz, ret %u", xRadioInit.lFrequencyBase, err);
 
-    // CS_BLANKING enabled
-    cRegAddress = 0x1F;
-    cNbBytes = 1;
-    buffer[0] = 55;
-    S2LPSpiWriteRegisters(cRegAddress, cNbBytes, buffer);
-    HAL_Delay(10);
-    // SQI timeout mask
-    cRegAddress = 0x39;
-    cNbBytes = 1;
-    buffer[0] = 40;
-    S2LPSpiWriteRegisters(cRegAddress, cNbBytes, buffer);
-    HAL_Delay(10);
-    // SQI Enabled
-    cRegAddress = 0x37;
-    cNbBytes = 1;
-    buffer[0] = 1;
-    S2LPSpiWriteRegisters(cRegAddress, cNbBytes, buffer);
-    HAL_Delay(10);
-    // Set min RSSI
-    cRegAddress = 0x18;
-    cNbBytes = 1;
-    buffer[0] = 16;
-    S2LPSpiWriteRegisters(cRegAddress, cNbBytes, buffer);
-    HAL_Delay(10);
+    S2LPRadioCsBlanking(SFunctionalState::S_ENABLE);
+    S2LPRadioEnableSQI(SFunctionalState::S_ENABLE);
+    S2LPRadioSetRssiThreshdBm(m_rssiThreshold);
 
-    LOG_INFO("initRadio called");
+    LOG_INFO("Initialized radio");
     m_radioInitialized = true;
 }
 
@@ -258,30 +241,18 @@ void S2LPInterface::start() {
         return;
     }
     PktBasicInit xBasicInit;
-    uint8_t buffer[255];
-    uint8_t cRegAddress;
-    uint8_t cNbBytes;
     SGpioInit xGpio;
 
+    // Overwrite CubeMx GPIO3 configuration
     xGpio.xS2LPGpioPin = (S2LPGpioPin)(3);
     xGpio.xS2LPGpioMode = (S2LPGpioMode)(3);
     xGpio.xS2LPGpioIO = (S2LPGpioIO)(S2LP_GPIO_DIG_OUT_RX_STATE);
     S2LPGpioInit(&xGpio);
-    LOG_INFO("S2LPGpioInit");
-    HAL_Delay(10);
+    LOG_TRACE("S2LPGpioInit");
 
-    // Enable dynamic carrier sense
-    // cRegAddress = 0x17;
-    // cNbBytes = 1;
-    // buffer[0] = 0xEB;
-    // S2LPSpiWriteRegisters(cRegAddress, cNbBytes, buffer);
-    // HAL_Delay(10);
-
-    // 8 2 bit '01' pairs
-    xBasicInit.xPreambleLength = 8;
-    // AA 2D D4
-    xBasicInit.xSyncLength = 24;
-    xBasicInit.lSyncWords = 0xAA2DD400;
+    xBasicInit.xPreambleLength = s_PACKET_PREAMBLE_LEN;
+    xBasicInit.xSyncLength = s_PACKET_SYNC_LEN;
+    xBasicInit.lSyncWords = s_PACKET_SYNC_WORD;
     xBasicInit.xFixVarLength = SFunctionalState::S_DISABLE;
     xBasicInit.cExtendedPktLenField = SFunctionalState::S_DISABLE;
     xBasicInit.xCrcMode = BasicCrcMode::PKT_NO_CRC;
@@ -290,37 +261,23 @@ void S2LPInterface::start() {
     xBasicInit.xDataWhitening = SFunctionalState::S_DISABLE;
 
     S2LPPktBasicInit(&xBasicInit);
-    LOG_INFO("S2LPPktBasicInit");
-    HAL_Delay(10);
+    // Need to manually set payload length as it isn't contained within messages from sensors
+    S2LPPktBasicSetPayloadLength(s_EXP_PACKET_LEN);
 
-    // Set packet length to 24 bytes
-    cRegAddress = 0x31;
-    cNbBytes = 2;
-    buffer[0] = 0;
-    buffer[1] = 24;
-    S2LPSpiWriteRegisters(cRegAddress, cNbBytes, buffer);
-    HAL_Delay(10);
+    LOG_TRACE("Initialized packet fields");
 
     // Enable LNA RX mode
     S2915A1_RADIO_RangeExtOperate(FEM_RX);
 
-    S2LPPacketHandlerSetRxMode((DirectRx) 0x00);
-    LOG_INFO("S2LPDirectRfSetRxMode");
-    HAL_Delay(10);
-
-    S2LPCmdStrobeCommand(CMD_RX);
-    LOG_INFO("S2LPInterface::start");
-
+    S2LPPacketHandlerSetRxMode(DirectRx::NORMAL_RX_MODE);
+    LOG_TRACE("S2LPDirectRfSetRxMode");
+    S2LPCmdStrobeCommand(S2LPCmd::CMD_RX);
+    LOG_INFO("Starting Radio");
     m_startRadioRequest = true;
 }
 
 void S2LPInterface::stop() {
     m_stopRadioRequest = true;
-}
-
-int S2LPInterface::calcRssi(uint8_t rssiReg) {
-    int rssi = (int) rssiReg;
-    return (rssi - 146);
 }
 
 void S2LPInterface::dumpEeprom() {

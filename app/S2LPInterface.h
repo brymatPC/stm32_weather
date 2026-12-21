@@ -29,6 +29,26 @@ private:
         S2LP_COMPLETE
     };
 
+    // All sensors use the 915 MHz band (In Canada)
+    static const uint32_t s_FREQ_BASE = 915000000;
+    // These three values were taken from various online posts
+    static const uint32_t s_DATA_RATE = 17200;
+    static const uint32_t s_FREQ_DEV = 33500;
+    static const uint32_t s_BANDWIDTH = 250000;
+    // All sensors use 2 FSK encoding
+
+    // This is the maximum expected length of a valid packet
+    static const uint16_t s_EXP_PACKET_LEN = 24;
+    // All valid packets will have a minimum preamble consisting of 8, 2 bit '01' pairs
+    static const uint16_t s_PACKET_PREAMBLE_LEN = 8;
+    // All valid packets will have 24 sync bits
+    static const uint8_t s_PACKET_SYNC_LEN = 24;
+    // All valid packets will have a specific sync word
+    static const uint32_t s_PACKET_SYNC_WORD = 0xAA2DD400;
+
+    // Based on local testing
+    static const int32_t s_DEFAULT_RSSI_THRESH = -120;
+
     bool m_initialized;
     bool m_radioInitialized;
     IntervalTimer m_timer;
@@ -38,18 +58,18 @@ private:
     uint32_t m_startupTime;
     bool m_eepromPresent;
     int32_t m_oscillatorOffset;
+    int32_t m_rssiThreshold;
 
     bool m_startRadioRequest;
     bool m_stopRadioRequest;
 
     uint8_t m_numFifoBytes;
     uint8_t m_fifoBuf[MAX_FIFO_BYTES];
-    uint8_t m_rawRssi;
+    int32_t m_rssi;
 
-    static int calcRssi(uint8_t rssiReg);
-
-    bool idEeprom();
-    void idRfBoard();
+    bool checkRadioEeprom();
+    void initRadioOscillator();
+    void logRadioVersion();
 
 public:
     S2LPInterface(PacketDecoder &packetDecoder);
