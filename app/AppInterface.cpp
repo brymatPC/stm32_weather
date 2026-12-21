@@ -6,6 +6,7 @@
 #include "Ethernet.h"
 #include "RealTimeClock.h"
 #include "UploadDataClient.h"
+#include "TcpListener.h"
 #include "SimpleLogger.h"
 
 #include <utility/BufferedSerial.h>
@@ -16,11 +17,12 @@
 
 YRShellSTM m_shell;
 MultiplexerQ serialMux;
-MultiplexerQ ethernetMux;
 Ethernet m_ethernet;
 PacketDecoder m_packetDecoder;
 S2LPInterface m_radio(m_packetDecoder);
 UploadDataClient m_uploadClient;
+TcpListener m_tcpLogger(7000);
+TcpListener m_tcpYrShell(7001);
 
 CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_logQ;
 CircularQ<char, LOCAL_LOG_BUFFER_SIZE> m_ethLogQ;
@@ -60,13 +62,12 @@ void initializeApp() {
     serialMux.init();
     serialMux.set(0, nullptr, &m_logQ);
     //serialMux.set(1, &m_shell.getInq(), &m_shell.getOutq());
-    ethernetMux.init();
-    ethernetMux.set(0, nullptr, &m_ethLogQ);
-    ethernetMux.set(1, &m_shell.getInq(), &m_shell.getOutq());
     m_shell.init();
     m_shell.setS2LPInterface(&m_radio);
     m_shell.setPacketDecoder(&m_packetDecoder);
-    m_ethernet.init(ethernetMux.getInQ(), ethernetMux.getOutQ());
+    m_ethernet.init();
+    m_tcpLogger.init(nullptr, &m_ethLogQ);
+    m_tcpYrShell.init(&m_shell.getInq(), &m_shell.getOutq());
     m_packetDecoder.init();
     m_radio.init();
 

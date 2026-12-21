@@ -8,8 +8,6 @@
 #include <lwip/apps/sntp.h>
 
 static void linkStatusUpdated(struct netif *netif);
-static err_t acceptConnection(void *arg, struct tcp_pcb *newpcb, err_t err);
-static err_t receiveEvent(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err);
 
 static void linkStatusUpdated(struct netif *netif) {
     if(netif_is_up(netif)) {
@@ -17,32 +15,6 @@ static void linkStatusUpdated(struct netif *netif) {
     } else {
         LOG_INFO("Ethernet down");
     }
-}
-
-static err_t acceptConnection(void *arg, struct tcp_pcb *newpcb, err_t err) {
-    if(arg) {
-        ((Ethernet *) arg)->newConnection(newpcb, err);
-    }
-    return ERR_OK;
-}
-
-static err_t receiveEvent(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err) {
-    if(p != NULL) {
-        if(arg) {
-            ((Ethernet *) arg)->receive(p, err);
-        }
-        // Acknowledge the data
-        tcp_recved(tpcb, p->tot_len);
-        pbuf_free(p);
-    } else {
-        // If p is NULL, the connection was closed
-        tcp_close(tpcb);
-        if(arg) {
-            ((Ethernet *) arg)->closeConnection();
-        }
-    }
-
-    return ERR_OK;
 }
 
 Ethernet::Ethernet() :
@@ -57,10 +29,7 @@ Ethernet::Ethernet() :
 Ethernet::~Ethernet() {
 
 }
-void Ethernet::init(CircularQBase<char> *inQ, CircularQBase<char> *outQ) {
-    m_inQ = inQ;
-    m_outQ = outQ;
-
+void Ethernet::init() {
     lwip_init();
 
     // IP addresses initialization with DHCP (IPv4)
@@ -82,13 +51,6 @@ void Ethernet::init(CircularQBase<char> *inQ, CircularQBase<char> *outQ) {
 
     // Start DHCP negotiation for a network interface (IPv4)
     dhcp_start(&m_gnetif);
-
-    // Create a listener
-    m_plistener = tcp_new();
-    tcp_bind(m_plistener, IP_ADDR_ANY, 7000);
-    m_plistener = tcp_listen(m_plistener);
-    tcp_arg(m_plistener, (void *) this);
-    tcp_accept(m_plistener, acceptConnection);
 }
 void Ethernet::initSntp() {
     sntp_setoperatingmode(SNTP_OPMODE_POLL);
@@ -96,27 +58,9 @@ void Ethernet::initSntp() {
     sntp_init();
 }
 void Ethernet::slice() {
-    static char *m_txBuf;
-    static size_t m_txLen = 0;
     ethernetif_input(&m_gnetif);
     sys_check_timeouts();
 
-    if(m_timer.isNextInterval()) {
-        if(m_outQ && m_txLen > 0) {
-            m_outQ->drop(m_txLen);
-            m_txLen = 0;
-        }
-
-        if(isNetworkConnected() && m_pclient) {
-            if(m_outQ) {
-                m_txLen = m_outQ->getLinearReadBufferSize();
-                if(m_txLen > 0) {
-                    m_txBuf = m_outQ->getLinearReadBuffer();
-                    tcp_write(m_pclient, m_txBuf, m_txLen, TCP_WRITE_FLAG_COPY);
-                }
-            }
-        }
-    }
     if(m_logTimer.isNextInterval()) {
         //printf("Ethernet is %s\r\n", isNetworkConnected() ? "connected" : "disconnected");
         if(isNetworkConnected()) {
@@ -169,26 +113,4 @@ void Ethernet::getHostIp(char *buf, uint16_t maxLen) {
 
 bool Ethernet::isNetworkConnected() {
     return netif_is_link_up(&m_gnetif);
-}
-
-void Ethernet::newConnection(struct tcp_pcb *newpcb, err_t err) {
-    if(newpcb) {
-        m_pclient = newpcb;
-        tcp_arg(m_pclient, (void *) this);
-        tcp_recv(m_pclient, receiveEvent);
-        LOG_INFO("TCP Connection, IP %s, Port: %u", ipaddr_ntoa(&m_pclient->remote_ip), m_pclient->remote_port);
-    }
-}
-void Ethernet::closeConnection() {
-    LOG_INFO("Client disconnected\r\n");
-    m_pclient = nullptr;
-}
-void Ethernet::receive(struct pbuf *p, err_t err) {
-    if(p) {
-        for(uint16_t i=0; i < p->len; i++) {
-            if(m_inQ) {
-                m_inQ->put(((char *)p->payload)[i]);
-            }
-        }
-    }
 }
