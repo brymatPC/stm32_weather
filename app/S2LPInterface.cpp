@@ -122,14 +122,14 @@ void S2LPInterface::initRadio() {
     uint8_t cRegAddress;
     uint8_t cNbBytes;
 
-    xRadioInit.lFrequencyBase = 915000000;
+    xRadioInit.lFrequencyBase = 915000000 + S2LP_ManagementGetOffset();
     xRadioInit.xModulationSelect = MOD_2FSK;
     xRadioInit.lDatarate = 17200;
     xRadioInit.lFreqDev = 33500;
     xRadioInit.lBandwidth = 250000;
 
     err = S2LPRadioInit(&xRadioInit);
-    LOG_INFO("S2LPRadioInit ret %u", err);
+    LOG_INFO("S2LPRadioInit - freq: %u, ret %u", xRadioInit.lFrequencyBase, err);
 
     // CS_BLANKING enabled
     cRegAddress = 0x1F;
