@@ -5,8 +5,6 @@
 #include "RealTimeClock.h"
 #include "SimpleLogger.h"
 
-#include "s2lp_management.h"
-
 extern RTC_HandleTypeDef hrtc;
 
 static const FunctionEntry yrStmShellExtensionFunctions[] = {
@@ -88,9 +86,8 @@ void YRShellSTM::executeFunction( uint16_t n) {
             GPIO_PinState pinCPS = HAL_GPIO_ReadPin(SKY66420_CPS_GPIO_Port, SKY66420_CPS_Pin);
             GPIO_PinState pinCSD = HAL_GPIO_ReadPin(SKY66420_CSD_GPIO_Port, SKY66420_CPS_Pin);
             GPIO_PinState pinCTX = HAL_GPIO_ReadPin(SKY66420_CTX_GPIO_Port, SKY66420_CTX_Pin);
-            RangeExtType rType = S2LP_ManagementGetRangeExtender();
 
-            LOG_INFO("CPS: %u, CSD: %u, CTX: %u, Type: %u", pinCPS, pinCSD, pinCTX, rType);
+            LOG_INFO("CPS: %u, CSD: %u, CTX: %u", pinCPS, pinCSD, pinCTX);
         }
         default:
             shellERROR(__FILE__, __LINE__);

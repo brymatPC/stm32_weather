@@ -34,10 +34,6 @@
 #include "S2LP_Qi.h"
 #include "S2LP_Types.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /** @addtogroup S2LP_Libraries
  * @{
  */
@@ -182,9 +178,5 @@ int32_t S2LP_RcoCalibration(void);
 /**
  * @}
  */
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* __S2LP_H__ */

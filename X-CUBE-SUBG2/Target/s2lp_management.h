@@ -32,7 +32,7 @@
 #include "s2lp_sdkapi_mapping.h"
 
 #ifdef __cplusplus
-extern "C" {
+  "C" {
 #endif
 
 /**

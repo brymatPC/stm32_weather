@@ -1,7 +1,9 @@
 #include "S2LPInterface.h"
 #include "SimpleLogger.h"
 
-#include "s2lp.h"
+extern "C" {
+    #include "s2lp.h"
+}
 #include "S2LP_General.h"
 #include "S2LP_PktBasic.h"
 #include "s2915a1.h"
