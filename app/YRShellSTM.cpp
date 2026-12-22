@@ -4,6 +4,7 @@
 #include "Ethernet.h"
 #include "RealTimeClock.h"
 #include "SimpleLogger.h"
+#include "BackupSRAM.h"
 
 extern RTC_HandleTypeDef hrtc;
 
@@ -18,6 +19,11 @@ static const FunctionEntry yrStmShellExtensionFunctions[] = {
     { SE_CC_radioDumpEeprom,       "ree"    },
     { SE_CC_radioDumpStats,        "rdump"  },
     { SE_CC_radioPins,             "rpins"  },
+
+    { SE_CC_readBackupSRAM,        "rbs"  },
+    { SE_CC_writeBackupSRAM,       "wbs"  },
+    { SE_CC_clearBackupSRAM,       "cbs"  },
+
 };
 
 static FunctionDictionary dictionaryExtensionFunction( yrStmShellExtensionFunctions, YRSHELL_DICTIONARY_EXTENSION_FUNCTION );
@@ -46,6 +52,8 @@ void YRShellSTM::slice() {
 }
 
 void YRShellSTM::executeFunction( uint16_t n) {
+    uint8_t buf[32];
+    uint32_t t1;
     if( n <= SE_CC_first || n >= SE_CC_last) {
         YRShellBase::executeFunction(n);
     } else {
@@ -89,6 +97,22 @@ void YRShellSTM::executeFunction( uint16_t n) {
 
             LOG_INFO("CPS: %u, CSD: %u, CTX: %u", pinCPS, pinCSD, pinCTX);
         }
+        case SE_CC_readBackupSRAM:
+            readBackupSram(buf, 8);
+            LOG_INFO("B-SRAM: 0x%02X, 0x%08X", buf[0], *((uint32_t*) (&buf[1])));
+            break;
+        case SE_CC_writeBackupSRAM:
+            buf[0] = 1;
+            buf[1] = 0;
+            buf[2] = 0;
+            buf[3] = 0;
+            buf[4] = 0;
+            writeBackupSram(buf, 4);
+            break;
+        case SE_CC_clearBackupSRAM:
+            t1 = popParameterStack();
+            clearBackupSram(t1);
+            break;
         default:
             shellERROR(__FILE__, __LINE__);
             break;

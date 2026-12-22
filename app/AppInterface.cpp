@@ -8,12 +8,20 @@
 #include "UploadDataClient.h"
 #include "TcpListener.h"
 #include "SimpleLogger.h"
+#include "BackupSRAM.h"
 
 #include <utility/BufferedSerial.h>
 
 #include "main.h"
 
 #define LOCAL_LOG_BUFFER_SIZE 8192
+
+#define CONFIG_VERSION (1)
+
+typedef struct {
+    uint8_t version;
+    uint32_t bootCount;
+} configuration_t;
 
 YRShellSTM m_shell;
 MultiplexerQ serialMux;
@@ -35,12 +43,13 @@ char m_hostIp[16];
 
 char m_route[] = "/system";
 
+configuration_t m_config = {0};
+
 int logChar(char c) {
     m_logQ.put(c);
     m_ethLogQ.put(c);
     return c;
 }
-
 
 void updateJson(dataUpload2_t* upload) {
     uint32_t id2 = HAL_GetUIDw2();
@@ -56,7 +65,40 @@ void updateJson(dataUpload2_t* upload) {
     strncpy((char*)upload->route, m_route, MAX_UP_ROUTE_LEN);
 }
 
+void loadConfiguration() {
+    if(readBackupSram((uint8_t *)&m_config, sizeof(configuration_t))) {
+        if(m_config.version < CONFIG_VERSION) {
+            LOG_INFO("Upgrading config from ver 0x%02X to 0x%02X", m_config.version, CONFIG_VERSION);
+            switch(m_config.version) {
+            case 0x00:
+                m_config.version = CONFIG_VERSION;
+                m_config.bootCount = 1;
+                break;
+            default:
+                // Nothing to do
+                LOG_WARNING("No upgrade path for config ver 0x%02X", m_config.version);
+                break;
+            }
+            if(writeBackupSram((void*) &m_config, sizeof(configuration_t))) {
+                LOG_INFO("Config upgrade successful");
+            } else {
+                LOG_ERROR("Failed to upgrade config");
+            }
+        } else {
+            m_config.bootCount++;
+            if(!writeBackupSram((void*) &m_config, sizeof(configuration_t))) {
+                LOG_ERROR("Failed to write config");
+            }
+        }
+        LOG_INFO("Config: ver 0x%02X, count %u", m_config.version, m_config.bootCount);
+    } else {
+        LOG_WARNING("Failed to load configuration from backup SRAM");
+    }
+}
+
 void initializeApp() {
+    enableBackupSram();
+
     BSerial3.begin(115200);
     BSerial3.init(*serialMux.getInQ(), *serialMux.getOutQ());
 
@@ -77,6 +119,9 @@ void initializeApp() {
     m_uploadClient.init();
     m_uploadClient.setTargetIp("71.19.243.147");
     m_uploadClient.setTargetPort(9100);
+
+    // Read configuration data
+    loadConfiguration();
 
     LOG_INFO("App Initialized");
 }
