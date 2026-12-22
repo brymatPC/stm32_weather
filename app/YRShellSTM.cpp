@@ -5,6 +5,9 @@
 #include "RealTimeClock.h"
 #include "SimpleLogger.h"
 #include "BackupSRAM.h"
+#include "ConfigMgr.h"
+
+#include <ip4_addr.h>
 
 extern RTC_HandleTypeDef hrtc;
 
@@ -12,6 +15,18 @@ static const FunctionEntry yrStmShellExtensionFunctions[] = {
     { SE_CC_hardReset,             "hardReset" },
 
     { SE_CC_printRtc,              "prtc"},
+
+    { SE_CC_setLoggerIpPort,        "slport"},
+    { SE_CC_setShellIpPort,         "ssport"},
+    { SE_CC_setUploadIpAddr,        "suaddr"},
+    { SE_CC_setUploadIpPort,        "suport"},
+    { SE_CC_setRadioRssiThreshold,  "srthresh"},
+
+    { SE_CC_getLoggerIpPort,        "glport"},
+    { SE_CC_getShellIpPort,         "gsport"},
+    { SE_CC_getUploadIpAddr,        "guaddr"},
+    { SE_CC_getUploadIpPort,        "guport"},
+    { SE_CC_getRadioRssiThreshold,  "grthresh"},
 
     { SE_CC_radioInit,             "rinit"  },
     { SE_CC_radioStart,            "rstart" },
@@ -65,6 +80,55 @@ void YRShellSTM::executeFunction( uint16_t n) {
             break;
         case SE_CC_printRtc:
             printRtc();
+            break;
+        case SE_CC_setLoggerIpPort:
+            t1 = popParameterStack();
+            ConfigMgr::getInstance().setLoggerIpPort((uint16_t) t1);
+            break;
+        case SE_CC_setShellIpPort:
+            t1 = popParameterStack();
+            ConfigMgr::getInstance().setShellIpPort((uint16_t) t1);
+            break;
+        case SE_CC_setUploadIpAddr:
+            t1 = popParameterStack();
+            {
+                const char *temp = getAddressFromToken(t1);
+                t2 = ipaddr_addr(temp);
+                LOG_INFO("Setting ip address '%s' to %u", temp, t2);
+                ConfigMgr::getInstance().setUploadIpAddr(t2);
+            }
+            break;
+        case SE_CC_setUploadIpPort:
+            t1 = popParameterStack();
+            ConfigMgr::getInstance().setUploadIpPort((uint16_t) t1);
+            break;
+        case SE_CC_setRadioRssiThreshold:
+            t1 = popParameterStack();
+            ConfigMgr::getInstance().setRadioRSSIThreshold((int16_t) t1);
+            break;
+        case SE_CC_getLoggerIpPort:
+            t1 = (uint32_t) ConfigMgr::getInstance().loggerIpPort();
+            pushParameterStack(t1);
+            break;
+        case SE_CC_getShellIpPort:
+            t1 = (uint32_t) ConfigMgr::getInstance().shellIpPort();
+            pushParameterStack(t1);
+            break;
+        case SE_CC_getUploadIpAddr:
+            t1 = (uint32_t) ConfigMgr::getInstance().uploadIpAddr();
+            {
+                ip4_addr_t ipAddr = {t1};
+                strcpy(m_textBuffer, ipaddr_ntoa(&ipAddr));
+                pushParameterStack(0);
+            }
+            break;
+        case SE_CC_getUploadIpPort:
+            t1 = (uint32_t) ConfigMgr::getInstance().uploadIpPort();
+            pushParameterStack(t1);
+            break;
+        case SE_CC_getRadioRssiThreshold:
+            t1 = (uint32_t) ConfigMgr::getInstance().radioRssiThreshold();
+            pushParameterStack(t1);
             break;
         case SE_CC_radioInit:
             if(m_s2lpInterface) {

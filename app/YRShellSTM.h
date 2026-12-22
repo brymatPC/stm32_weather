@@ -17,6 +17,19 @@ typedef enum {
 
     SE_CC_printRtc,
 
+    // Configuration Values
+    SE_CC_setLoggerIpPort,
+    SE_CC_setShellIpPort,
+    SE_CC_setUploadIpAddr,
+    SE_CC_setUploadIpPort,
+    SE_CC_setRadioRssiThreshold,
+
+    SE_CC_getLoggerIpPort,
+    SE_CC_getShellIpPort,
+    SE_CC_getUploadIpAddr,
+    SE_CC_getUploadIpPort,
+    SE_CC_getRadioRssiThreshold,
+
     SE_CC_radioInit,
     SE_CC_radioStart,
     SE_CC_radioStop,
