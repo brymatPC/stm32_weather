@@ -9,6 +9,7 @@
 #include "TcpListener.h"
 #include "SimpleLogger.h"
 #include "BackupSRAM.h"
+#include "ConfigMgr.h"
 
 #include <utility/BufferedSerial.h>
 
@@ -18,14 +19,7 @@ extern CRC_HandleTypeDef hcrc;
 
 #define LOCAL_LOG_BUFFER_SIZE 8192
 
-#define CONFIG_VERSION (1)
-
-typedef struct {
-    uint8_t version;
-    uint32_t bootCount;
-    // Needs to be padded out to 4 byte boundary
-} configuration_t;
-
+ConfigMgr& m_configMgr = ConfigMgr::getInstance();
 YRShellSTM m_shell;
 MultiplexerQ serialMux;
 Ethernet m_ethernet;
@@ -45,8 +39,6 @@ IntervalTimer m_uploadTimer;
 char m_hostIp[16];
 
 char m_route[] = "/system";
-
-configuration_t m_config = {0};
 
 int logChar(char c) {
     m_logQ.put(c);
@@ -68,70 +60,10 @@ void updateJson(dataUpload2_t* upload) {
     strncpy((char*)upload->route, m_route, MAX_UP_ROUTE_LEN);
 }
 
-bool writeConfiguration() {
-    uint32_t calcCrc = HAL_CRC_Calculate(&hcrc, (uint32_t*) &m_config, sizeof(configuration_t)/4);
-    if(!writeBackupSram(4, (void*) &m_config, sizeof(configuration_t))) {
-        return false;
-    }
-    if(!writeBackupSram(0, (void*) &calcCrc, 4)) {
-        return false;
-    }
-    return true;
-}
-
-void loadConfiguration() {
-    uint32_t crc = 0;
-    if(readBackupSram(0, (void *)&crc, 4)) {
-        LOG_TRACE("Config CRC is: 0x%08X", crc);
-    } else {
-        LOG_WARNING("Failed to read configuration CRC from backup SRAM");
-        return;
-    }
-
-    if(readBackupSram(4, (void *)&m_config, sizeof(configuration_t))) {
-        uint32_t calcCrc = HAL_CRC_Calculate(&hcrc, (uint32_t*) &m_config, sizeof(configuration_t)/4);
-        LOG_TRACE("Calc  CRC is: 0x%08X", calcCrc);
-
-        if(crc != calcCrc) {
-            LOG_WARNING("Config CRC is invalid, resetting Config");
-            m_config.version = CONFIG_VERSION;
-            m_config.bootCount = 1;
-            if(writeConfiguration()) {
-                LOG_INFO("Config reset successful");
-            } else {
-                LOG_ERROR("Failed to reset config");
-            }
-        } else if(m_config.version < CONFIG_VERSION) {
-            LOG_INFO("Upgrading config from ver 0x%02X to 0x%02X", m_config.version, CONFIG_VERSION);
-            switch(m_config.version) {
-            case 0x00:
-                m_config.version = CONFIG_VERSION;
-                m_config.bootCount = 1;
-                break;
-            default:
-                // Nothing to do
-                LOG_WARNING("No upgrade path for config ver 0x%02X", m_config.version);
-                break;
-            }
-            if(writeConfiguration()) {
-                LOG_INFO("Config upgrade successful");
-            } else {
-                LOG_ERROR("Failed to upgrade config");
-            }
-        } else {
-            m_config.bootCount++;
-            if(!writeConfiguration()) {
-                LOG_ERROR("Failed to write config");
-            }
-        }
-        LOG_INFO("Config: ver 0x%02X, count %u", m_config.version, m_config.bootCount);
-    } else {
-        LOG_WARNING("Failed to load configuration from backup SRAM");
-    }
-}
-
 void initializeApp() {
     enableBackupSram();
+
+    m_configMgr.load();
 
     BSerial3.begin(115200);
     BSerial3.init(*serialMux.getInQ(), *serialMux.getOutQ());
@@ -153,9 +85,6 @@ void initializeApp() {
     m_uploadClient.init();
     m_uploadClient.setTargetIp("71.19.243.147");
     m_uploadClient.setTargetPort(9100);
-
-    // Read configuration data
-    loadConfiguration();
 
     LOG_INFO("App Initialized");
 }

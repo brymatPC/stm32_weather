@@ -58,6 +58,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_SOURCE_DIR}/app/UploadDataClient.cpp
     ${CMAKE_SOURCE_DIR}/app/TcpListener.cpp
     ${CMAKE_SOURCE_DIR}/app/BackupSRAM.c
+    ${CMAKE_SOURCE_DIR}/app/ConfigMgr.cpp
 )
 
 # Add include paths
