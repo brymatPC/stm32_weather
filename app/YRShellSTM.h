@@ -27,6 +27,7 @@ typedef enum {
     SE_CC_readBackupSRAM,
     SE_CC_writeBackupSRAM,
     SE_CC_clearBackupSRAM,
+    SE_CC_crcBackupSRAM,
 
     SE_CC_last
 } SE_CC_functions;

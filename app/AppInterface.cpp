@@ -14,6 +14,8 @@
 
 #include "main.h"
 
+extern CRC_HandleTypeDef hcrc;
+
 #define LOCAL_LOG_BUFFER_SIZE 8192
 
 #define CONFIG_VERSION (1)
@@ -21,6 +23,7 @@
 typedef struct {
     uint8_t version;
     uint32_t bootCount;
+    // Needs to be padded out to 4 byte boundary
 } configuration_t;
 
 YRShellSTM m_shell;
@@ -65,9 +68,40 @@ void updateJson(dataUpload2_t* upload) {
     strncpy((char*)upload->route, m_route, MAX_UP_ROUTE_LEN);
 }
 
+bool writeConfiguration() {
+    uint32_t calcCrc = HAL_CRC_Calculate(&hcrc, (uint32_t*) &m_config, sizeof(configuration_t)/4);
+    if(!writeBackupSram(4, (void*) &m_config, sizeof(configuration_t))) {
+        return false;
+    }
+    if(!writeBackupSram(0, (void*) &calcCrc, 4)) {
+        return false;
+    }
+    return true;
+}
+
 void loadConfiguration() {
-    if(readBackupSram((uint8_t *)&m_config, sizeof(configuration_t))) {
-        if(m_config.version < CONFIG_VERSION) {
+    uint32_t crc = 0;
+    if(readBackupSram(0, (void *)&crc, 4)) {
+        LOG_TRACE("Config CRC is: 0x%08X", crc);
+    } else {
+        LOG_WARNING("Failed to read configuration CRC from backup SRAM");
+        return;
+    }
+
+    if(readBackupSram(4, (void *)&m_config, sizeof(configuration_t))) {
+        uint32_t calcCrc = HAL_CRC_Calculate(&hcrc, (uint32_t*) &m_config, sizeof(configuration_t)/4);
+        LOG_TRACE("Calc  CRC is: 0x%08X", calcCrc);
+
+        if(crc != calcCrc) {
+            LOG_WARNING("Config CRC is invalid, resetting Config");
+            m_config.version = CONFIG_VERSION;
+            m_config.bootCount = 1;
+            if(writeConfiguration()) {
+                LOG_INFO("Config reset successful");
+            } else {
+                LOG_ERROR("Failed to reset config");
+            }
+        } else if(m_config.version < CONFIG_VERSION) {
             LOG_INFO("Upgrading config from ver 0x%02X to 0x%02X", m_config.version, CONFIG_VERSION);
             switch(m_config.version) {
             case 0x00:
@@ -79,14 +113,14 @@ void loadConfiguration() {
                 LOG_WARNING("No upgrade path for config ver 0x%02X", m_config.version);
                 break;
             }
-            if(writeBackupSram((void*) &m_config, sizeof(configuration_t))) {
+            if(writeConfiguration()) {
                 LOG_INFO("Config upgrade successful");
             } else {
                 LOG_ERROR("Failed to upgrade config");
             }
         } else {
             m_config.bootCount++;
-            if(!writeBackupSram((void*) &m_config, sizeof(configuration_t))) {
+            if(!writeConfiguration()) {
                 LOG_ERROR("Failed to write config");
             }
         }
