@@ -75,7 +75,7 @@ public:
     S2LPInterface(PacketDecoder &packetDecoder);
     virtual ~S2LPInterface();
     virtual const char* sliceName( void) { return "S2LPInterface"; }
-    virtual void init();
+    virtual void init(int16_t minRssi);
     virtual void slice(void);
     void initRadio();
     void start();

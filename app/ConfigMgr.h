@@ -22,6 +22,7 @@ private:
 
     ConfigMgr();
     void upgrade();
+    void reset();
 
 public:
     static ConfigMgr& getInstance();

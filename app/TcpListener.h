@@ -14,7 +14,7 @@ typedef CircularQBase<char> CircularByteQ;
 
 class TcpListener : public Sliceable {
 private:
-    uint32_t m_port;
+    uint16_t m_port;
     CircularQBase<char> *m_outQ;
     CircularQBase<char> *m_inQ;
     IntervalTimer m_timer;
@@ -24,10 +24,10 @@ private:
     struct tcp_pcb *m_pclient;
 
 public:
-    TcpListener(uint32_t port);
+    TcpListener();
     ~TcpListener();
     virtual const char* sliceName() { return "TcpListener"; }
-    virtual void init(CircularQBase<char> *inQ, CircularQBase<char> *outQ);
+    virtual void init(uint16_t port, CircularQBase<char> *inQ, CircularQBase<char> *outQ);
     virtual void slice();
 
     void newConnection(struct tcp_pcb *newpcb, err_t err);

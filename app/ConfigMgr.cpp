@@ -45,6 +45,21 @@ void ConfigMgr::upgrade() {
     }
 }
 
+void ConfigMgr::reset() {
+    m_config.version = CONFIG_VERSION;
+    m_config.bootCount = 1;
+    m_config.loggerIpPort = 7000;
+    m_config.shellIpPort = 7001;
+    m_config.uploadIpAddr = 0;
+    m_config.uploadIpPort = 0;
+    m_config.radioRssiThreshold = -130;
+    if(store()) {
+        LOG_INFO("Config reset successful");
+    } else {
+        LOG_ERROR("Failed to reset config");
+    }
+}
+
 void ConfigMgr::load() {
     uint32_t crc = 0;
     if(readBackupSram(0, (void *)&crc, 4)) {
@@ -60,17 +75,14 @@ void ConfigMgr::load() {
 
         if(crc != calcCrc) {
             LOG_WARNING("Config CRC is invalid, resetting Config");
-            m_config.version = CONFIG_VERSION;
-            m_config.bootCount = 1;
-            if(store()) {
-                LOG_INFO("Config reset successful");
-            } else {
-                LOG_ERROR("Failed to reset config");
-            }
+            reset();
         } else if(m_config.version < CONFIG_VERSION) {
             upgrade();
         } else {
             m_config.bootCount++;
+            if(m_config.shellIpPort == 0) {
+                m_config.shellIpPort = 7001;
+            }
             if(!store()) {
                 LOG_ERROR("Failed to write config");
             }

@@ -24,8 +24,8 @@ YRShellSTM m_shell;
 MultiplexerQ serialMux;
 Ethernet m_ethernet;
 UploadDataClient m_uploadClient;
-TcpListener m_tcpLogger(7000);
-TcpListener m_tcpYrShell(7001);
+TcpListener m_tcpLogger;
+TcpListener m_tcpYrShell;
 
 PacketDecoder m_packetDecoder(m_uploadClient);
 S2LPInterface m_radio(m_packetDecoder);
@@ -75,16 +75,16 @@ void initializeApp() {
     m_shell.setS2LPInterface(&m_radio);
     m_shell.setPacketDecoder(&m_packetDecoder);
     m_ethernet.init();
-    m_tcpLogger.init(nullptr, &m_ethLogQ);
-    m_tcpYrShell.init(&m_shell.getInq(), &m_shell.getOutq());
+    m_tcpLogger.init(m_configMgr.loggerIpPort(), nullptr, &m_ethLogQ);
+    m_tcpYrShell.init(m_configMgr.shellIpPort(), &m_shell.getInq(), &m_shell.getOutq());
     m_packetDecoder.init();
-    m_radio.init();
+    m_radio.init(m_configMgr.radioRssiThreshold());
 
     m_uploadTimer.setInterval(32000);
 
     m_uploadClient.init();
-    m_uploadClient.setTargetIp("71.19.243.147");
-    m_uploadClient.setTargetPort(9100);
+    m_uploadClient.setTargetIp32(m_configMgr.uploadIpAddr());
+    m_uploadClient.setTargetPort(m_configMgr.uploadIpPort());
 
     LOG_INFO("App Initialized");
 }

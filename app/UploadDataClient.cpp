@@ -31,7 +31,7 @@ typedef enum {
 
 UploadDataClient::UploadDataClient() :
     m_connected(false),
-    m_ip(""),
+    m_ip32(0),
     m_port(0),
     m_state(STATE_STARTUP),
     m_internalDataIndex(0),
@@ -48,7 +48,15 @@ UploadDataClient::~UploadDataClient() {
 void UploadDataClient::init() {
 }
 void UploadDataClient::setTargetIp(const char *ip) {
-    strncpy(m_ip, ip, UDC_IP_LEN);
+    ip_addr_t remote_ip;
+    if(!ipaddr_aton(ip, &remote_ip)) {
+        LOG_WARNING("Failed to parse remote IP, '%s'", ip);
+        return;
+    }
+    m_ip32 = remote_ip.addr;
+}
+void UploadDataClient::setTargetIp32(uint32_t ip) {
+    m_ip32 = ip;
 }
 void UploadDataClient::setTargetPort(unsigned port) {
     m_port = port;
@@ -74,12 +82,7 @@ int32_t UploadDataClient::socketConnect() {
         return -1;
     }
 
-    ip_addr_t remote_ip;
-    if(!ipaddr_aton(m_ip, &remote_ip)) {
-        LOG_WARNING("Failed to parse remote IP, '%s'", m_ip);
-        return -1;
-    }
-
+    ip_addr_t remote_ip = {m_ip32};
     tcp_arg(m_pclient, (void *) this);
     tcp_err(m_pclient, client_error);
     err_t err = tcp_connect(m_pclient, &remote_ip, m_port, client_connected);
@@ -93,7 +96,7 @@ int32_t UploadDataClient::socketConnect() {
 void UploadDataClient::slice() {
     switch( m_state) {
         case STATE_STARTUP:
-            if(m_ip[0] != '\0' && m_port != 0) {
+            if(m_ip32 != 0 && m_port != 0) {
                 changeState( STATE_IDLE);
             }
         break;

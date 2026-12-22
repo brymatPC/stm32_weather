@@ -35,8 +35,8 @@ static err_t receiveEvent(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t
     return ERR_OK;
 }
 
-TcpListener::TcpListener(uint32_t port) :
-    m_port(port),
+TcpListener::TcpListener() :
+    m_port(0),
     m_outQ(nullptr),
     m_inQ(nullptr),
     m_plistener(nullptr),
@@ -47,7 +47,8 @@ TcpListener::TcpListener(uint32_t port) :
 TcpListener::~TcpListener() {
 
 }
-void TcpListener::init(CircularQBase<char> *inQ, CircularQBase<char> *outQ) {
+void TcpListener::init(uint16_t port, CircularQBase<char> *inQ, CircularQBase<char> *outQ) {
+    m_port = port;
     m_inQ = inQ;
     m_outQ = outQ;
 

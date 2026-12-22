@@ -94,7 +94,7 @@ void S2LPInterface::logRadioVersion() {
     LOG_INFO("S2LP Radio PN: 0x%02X, Ver 0x%02X", radioPN, radioVer);
 }
 
-void S2LPInterface::init() {
+void S2LPInterface::init(int16_t minRssi) {
     // Register peripherals and GPIO
     S2915A1_RADIO_Init();
 
