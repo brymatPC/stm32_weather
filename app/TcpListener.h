@@ -5,9 +5,9 @@
 #include <lwip.h>
 
 // External components
-#include <utility/IntervalTimer.h>
-#include <utility/Sliceable.h>
-#include <utility/CircularQ.h>
+#include <IntervalTimer.h>
+#include <Sliceable.h>
+#include <CircularQ.h>
 
 typedef CircularQBase<char> CircularByteQ;
 

@@ -70,9 +70,19 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
-    PLATFORM_STM32_VSCODE
-    DEBUG_LOG_BUFFER_SIZE=1024
 )
+
+# Add symbols for yrshell library
+target_compile_definitions(yrshell PUBLIC
+    # Add user defined symbols
+    PLATFORM_STM32_VSCODE
+)
+# Add path to processorGlobals.h to YRShell Library
+target_include_directories(yrshell PRIVATE
+    ${CMAKE_SOURCE_DIR}/app
+)
+# Add path to STM32 HAL library to YRShell Library
+target_link_libraries(yrshell PRIVATE stm32cubemx)
 
 # Remove wrong libob.a library dependency when using cpp files
 list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)

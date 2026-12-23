@@ -2,7 +2,7 @@ include(FetchContent)
 FetchContent_Declare(
   yrshell
   GIT_REPOSITORY https://github.com/brymatpc/YRShell.git
-  GIT_TAG        origin/main
+  GIT_TAG        v0.9.0
 )
 
 FetchContent_MakeAvailable(yrshell)

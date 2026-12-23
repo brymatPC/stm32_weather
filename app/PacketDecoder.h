@@ -7,9 +7,9 @@
 
 
 // External components
-#include <utility/IntervalTimer.h>
-#include <utility/Sliceable.h>
-#include <utility/CircularQ.h>
+#include <IntervalTimer.h>
+#include <Sliceable.h>
+#include <CircularQ.h>
 
 #define NUM_DEVICES (7)
 #define MAX_NUM_DEVICE_RSSI (50)

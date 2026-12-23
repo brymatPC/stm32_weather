@@ -11,7 +11,7 @@
 #include "BackupSRAM.h"
 #include "ConfigMgr.h"
 
-#include <utility/BufferedSerial.h>
+#include <BufferedSerial.h>
 
 #include "main.h"
 
